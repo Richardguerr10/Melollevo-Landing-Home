@@ -1,0 +1,112 @@
+import { useEffect, useId, useRef, useState } from "react";
+
+import caretDown from "@/assets/icons/icon-caret-down.svg";
+
+export interface FilterOption {
+  value: string;
+  label: string;
+}
+
+/** Píldora de filtro del catálogo (filter/* del diseño) con su lista de opciones. */
+export const FilterDropdown = ({
+  label,
+  value,
+  options,
+  onChange,
+  allLabel = "Todos",
+  disabled,
+}: {
+  label: string;
+  value?: string;
+  options: FilterOption[];
+  onChange: (value: string | undefined) => void;
+  allLabel?: string;
+  disabled?: boolean;
+}) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const selected = options.find(o => o.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const pick = (v: string | undefined) => {
+    onChange(v);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen(o => !o)}
+        className={`flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-label-s transition-colors disabled:opacity-40 ${
+          selected
+            ? "border-text-primary bg-text-primary text-surface-light"
+            : "border-border-light bg-surface-light text-text-primary hover:border-text-tertiary"
+        }`}
+      >
+        <span className="max-w-[180px] truncate">{selected ? selected.label : label}</span>
+        <img
+          alt=""
+          src={caretDown}
+          className={`size-3.5 transition-transform ${selected ? "invert" : ""} ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label={label}
+          className="absolute left-0 top-[calc(100%+6px)] z-30 max-h-72 min-w-[220px] overflow-auto rounded-xl border border-border-light bg-surface-light p-1.5 shadow-lg"
+        >
+          <li>
+            <button
+              type="button"
+              role="option"
+              aria-selected={!selected}
+              onClick={() => pick(undefined)}
+              className="w-full rounded-lg px-3 py-2 text-left text-label-s text-text-secondary hover:bg-bg-light"
+            >
+              {allLabel}
+            </button>
+          </li>
+          {options.map(o => (
+            <li key={o.value}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={o.value === value}
+                onClick={() => pick(o.value)}
+                className={`w-full rounded-lg px-3 py-2 text-left text-label-s hover:bg-bg-light ${
+                  o.value === value ? "font-semibold text-text-primary" : "text-text-primary"
+                }`}
+              >
+                {o.label}
+              </button>
+            </li>
+          ))}
+          {options.length === 0 && (
+            <li className="px-3 py-2 text-caption text-text-tertiary">Sin opciones disponibles</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+};
