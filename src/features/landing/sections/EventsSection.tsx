@@ -1,20 +1,45 @@
+import { useMemo, useState } from "react";
+
 import carChip from "@/assets/icons/icon-car-chip.svg";
 import clockTeal from "@/assets/icons/icon-clock-teal.svg";
 import divider from "@/assets/icons/divider-vertical.svg";
 import packageIcon from "@/assets/icons/icon-package.svg";
 import { Button } from "@/components/ui/Button";
+import { FilterDropdown, FilterPill } from "@/components/ui/FilterDropdown";
+import { PartnerLogo } from "@/components/ui/PartnerLogo";
+import { Reveal } from "@/components/ui/Reveal";
 import { useNow } from "@/hooks/useNow";
 import { compactCountdown, countdownParts } from "@/lib/dates";
 import { formatMillions } from "@/lib/format";
 
-import { PartnerLogo } from "@/components/ui/PartnerLogo";
-import { Reveal, TitleAccent } from "@/components/ui/Reveal";
-
-import { categoryBandClass } from "../components/categoryColors";
-import { useEventPreview } from "../hooks/useEventPreview";
+import { type EventPreview, useEventPreview, useEventPreviews } from "../hooks/useEventPreview";
 import { countdownTarget, itemsLabel, type LandingEvent } from "../model";
 
-/** "Todos nuestros eventos" (107:3563 + tarjetas 110:3984 / 110:3985). */
+type Sort = "recent" | "closing" | "price-asc" | "price-desc" | null;
+
+/** "Tipo de subasta" de un evento: su categoría; los lotes sin categoría van como "Lotes". */
+const eventType = (e: LandingEvent) => e.categoryName ?? (e.kind === "lots" ? "Lotes" : "Vehículos");
+
+const time = (d: Date | null, fallback: number) => d?.getTime() ?? fallback;
+
+const sortBy = (events: LandingEvent[], sort: Sort, previews: ReadonlyMap<string, EventPreview>) => {
+  if (!sort) return events; // orden por defecto: en vivo primero (sortEvents)
+  const price = (e: LandingEvent) => previews.get(e.key)?.minPrice ?? null;
+  return [...events].sort((a, b) => {
+    if (sort === "recent") return time(b.startAt, -Infinity) - time(a.startAt, -Infinity);
+    if (sort === "closing") {
+      if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+      return time(a.endAt, Infinity) - time(b.endAt, Infinity);
+    }
+    // Precio base: los que no tienen precio (privados o cargando) van al final.
+    const pa = price(a);
+    const pb = price(b);
+    if (pa == null || pb == null) return pa == null ? (pb == null ? 0 : 1) : -1;
+    return sort === "price-asc" ? pa - pb : pb - pa;
+  });
+};
+
+/** "Todas nuestras subastas" (498:59430): orden, filtro por tipo y tarjetas por evento. */
 export const EventsSection = ({
   events,
   loading,
@@ -23,34 +48,95 @@ export const EventsSection = ({
   events: LandingEvent[];
   loading: boolean;
   onViewEvent: (event: LandingEvent) => void;
-}) => (
-  <section id="eventos" className="scroll-mt-20 bg-bg-light px-5 pb-20 md:px-[104px]">
-    <div className="mx-auto max-w-[1232px]">
-      <Reveal className="flex flex-col gap-1.5 border-t border-[#bdbdbd] pt-[22px]">
-        <h2 className="font-display text-[32px] leading-[34px] tracking-[0.3px] text-black">Todos nuestros eventos</h2>
-        <TitleAccent />
-        <p className="text-base text-text-tertiary">Revisa todos nuestros eventos en vivo y programados</p>
-      </Reveal>
-      <div className="mt-[25px] grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {loading
-          ? Array.from({ length: 3 }, (_, i) => (
-              <div key={i} className="h-[495px] animate-pulse rounded-xl border border-border-light bg-surface-light" />
-            ))
-          : events.map((event, i) => (
-              // Entran escalonadas por fila (3 por fila en escritorio).
-              <Reveal key={event.key} variant="scale" delay={(i % 3) * 110} className="flex [&>*]:flex-1">
-                <EventCard event={event} onViewEvent={onViewEvent} />
-              </Reveal>
-            ))}
+}) => {
+  const [sort, setSort] = useState<Sort>(null);
+  const [type, setType] = useState<string | undefined>();
+  const previews = useEventPreviews(events);
+
+  const typeOptions = useMemo(
+    () => [...new Set(events.map(eventType))].map(t => ({ value: t, label: t })),
+    [events],
+  );
+  const shown = useMemo(
+    () => sortBy(type ? events.filter(e => eventType(e) === type) : events, sort, previews),
+    [events, type, sort, previews],
+  );
+  const toggle = (value: Sort) => setSort(current => (current === value ? null : value));
+  const priceSort = sort === "price-asc" || sort === "price-desc" ? sort : undefined;
+
+  return (
+    <section id="all-auctions" className="scroll-mt-20 bg-bg-light px-5 pb-10 md:px-[104px]">
+      <div className="mx-auto max-w-[1232px]">
+        <Reveal className="flex flex-col gap-1.5 border-t border-[#bdbdbd] pt-[22px]">
+          <h2 className="font-display text-[32px] leading-[34px] tracking-[0.3px] text-black">Todas nuestras subastas</h2>
+          <p className="text-base text-text-tertiary">Revisa todas nuestras subastas en vivo y programadas</p>
+        </Reveal>
+
+        <div className="mt-[26px] flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 scrollbar-none md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
+              <FilterPill label="Más recientes" active={sort === "recent"} onToggle={() => toggle("recent")} />
+              <FilterPill label="Próximos a cerrar" active={sort === "closing"} onToggle={() => toggle("closing")} />
+              <FilterDropdown
+                label="Precio base"
+                value={priceSort}
+                allLabel="Sin ordenar por precio"
+                options={[
+                  { value: "price-asc", label: "Precio base: menor a mayor" },
+                  { value: "price-desc", label: "Precio base: mayor a menor" },
+                ]}
+                onChange={v => setSort((v as Sort) ?? null)}
+              />
+              <FilterDropdown
+                label="Tipo de subasta"
+                value={type}
+                allLabel="Todos los tipos"
+                options={typeOptions}
+                onChange={setType}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSort(null);
+                setType(undefined);
+              }}
+              disabled={!sort && !type}
+              className="text-label-s text-text-secondary underline hover:text-text-primary disabled:cursor-default disabled:hover:text-text-secondary"
+            >
+              Limpiar filtros
+            </button>
+          </div>
+          <p className="px-3.5 text-xs leading-5 text-text-secondary" aria-live="polite">
+            {loading
+              ? "Buscando subastas…"
+              : `Mostrando ${shown.length} de ${events.length} ${events.length === 1 ? "subasta" : "subastas"}`}
+          </p>
+        </div>
+
+        <div className="mt-[22px] grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 xl:gap-[18px]">
+          {loading
+            ? Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="h-[495px] animate-pulse rounded-xl border border-border-light bg-surface-light" />
+              ))
+            : shown.map((event, i) => (
+                // Entran escalonadas por fila (3 por fila en escritorio).
+                <Reveal key={event.key} variant="scale" delay={(i % 3) * 110} className="flex [&>*]:flex-1">
+                  <EventCard event={event} onViewEvent={onViewEvent} />
+                </Reveal>
+              ))}
+        </div>
+        {!loading && shown.length === 0 && (
+          <p className="mt-6 rounded-xl border border-dashed border-border-light bg-surface-light p-8 text-center text-text-secondary">
+            {events.length === 0
+              ? "No hay subastas en vivo ni programadas en este momento."
+              : "No hay subastas de este tipo en este momento."}
+          </p>
+        )}
       </div>
-      {!loading && events.length === 0 && (
-        <p className="mt-6 rounded-xl border border-dashed border-border-light bg-surface-light p-8 text-center text-text-secondary">
-          No hay eventos en vivo ni programados en este momento.
-        </p>
-      )}
-    </div>
-  </section>
-);
+    </section>
+  );
+};
 
 const EventCard = ({ event, onViewEvent }: { event: LandingEvent; onViewEvent: (e: LandingEvent) => void }) => {
   const now = useNow();
@@ -81,13 +167,12 @@ const EventCard = ({ event, onViewEvent }: { event: LandingEvent; onViewEvent: (
         )}
       </div>
 
-      {/* Estado y cuenta regresiva */}
-      {/* Franja entre la cabecera y el cuerpo: color de la categoría del evento */}
+      {/* Franja de estado: roja si está abierta ("Cierra en"), turquesa si está programada ("Abre en") */}
       <div
-        className={`flex h-[42px] items-center justify-center gap-2 text-sm leading-[18px] text-white ${categoryBandClass(event)}`}
-        title={event.categoryName ?? undefined}
+        className={`flex h-[42px] items-center justify-center gap-2 text-sm leading-[18px] text-white ${
+          event.isLive ? "bg-brand-red" : "bg-info-teal"
+        }`}
       >
-        {/* Reloj en blanco sobre el color de la categoría */}
         <img alt="" src={clockTeal} className="size-4 brightness-0 invert" />
         <p className="font-medium">
           {event.isLive ? "Cierra en: " : "Abre en: "}
@@ -103,7 +188,7 @@ const EventCard = ({ event, onViewEvent }: { event: LandingEvent; onViewEvent: (
               {event.kind === "lots" ? "Lotes" : "Vehículos"}
             </span>
             <p className="text-sm leading-[18px]">
-              <span className="font-medium text-text-secondary">Evento</span>{" "}
+              <span className="font-medium text-text-secondary">Subasta</span>{" "}
               <span className="font-semibold text-text-primary">#{event.id}</span>
             </p>
           </div>
@@ -124,7 +209,7 @@ const EventCard = ({ event, onViewEvent }: { event: LandingEvent; onViewEvent: (
         </div>
 
         <Button variant="tertiary" className="mt-auto w-full" onClick={() => onViewEvent(event)}>
-          Ver todos los {itemsLabel(event, 2)}
+          {event.kind === "lots" ? "Ver lotes de la subasta" : "Ver todos los vehículos"}
         </Button>
       </div>
     </article>

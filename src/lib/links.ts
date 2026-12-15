@@ -1,10 +1,12 @@
 import { MAIN_APP_URL, WHATSAPP_NUMBER } from "@/config/env";
 
 import { toPublicId } from "./publicId";
+import { detailUrl } from "./router";
 
 /**
- * Rutas del front principal (Melollevo_Front). La landing solo muestra el
- * catálogo; el login, el registro y el detalle con la puja viven allá.
+ * Rutas del front principal (Melollevo_Front): login, registro y cuenta viven
+ * allá. El detalle de vehículos y lotes es una vista de esta landing
+ * (/home/vehicles/<código>, /home/lots/<código>).
  */
 export const mainAppUrl = (path: string) => `${MAIN_APP_URL}${path}`;
 
@@ -13,8 +15,9 @@ export const routes = {
   register: mainAppUrl("/register"),
   help: mainAppUrl("/help"),
   myAccount: mainAppUrl("/users/vehicles-progress/me"),
-  vehicleDetail: (vehicleId: number) => mainAppUrl(`/users/auctions/vehicle/details/${toPublicId(vehicleId)}`),
-  lotDetail: (lotId: number) => mainAppUrl(`/users/auctions/lot/details/${toPublicId(lotId)}`),
+  /** Detalle en la landing; navegar con linkHandler (sin recargar). */
+  vehicleDetail: (vehicleId: number) => detailUrl("vehicle", toPublicId(vehicleId)),
+  lotDetail: (lotId: number) => detailUrl("lot", toPublicId(lotId)),
 };
 
 /**
@@ -33,3 +36,17 @@ export const rememberRedirect = (path: string) => {
 
 export const whatsappUrl = (message?: string) =>
   `https://wa.me/${WHATSAPP_NUMBER}${message ? `?text=${encodeURIComponent(message)}` : ""}`;
+
+/** Mensaje de WhatsApp para quien quiere vender o consignar (Header "Vender", footer). */
+export const sellUrl = () => whatsappUrl("Hola, quiero vender o consignar vehículos en Me lo llevo.");
+
+/**
+ * Redes del footer (368:37898). Solo se muestran las que tienen URL.
+ * PENDIENTE NEGOCIO: faltan las cuentas de Facebook, TikTok y LinkedIn.
+ */
+export const SOCIAL_LINKS: Record<"instagram" | "facebook" | "tiktok" | "linkedin", string | null> = {
+  instagram: "https://www.instagram.com/melollevo.col",
+  facebook: null,
+  tiktok: null,
+  linkedin: null,
+};

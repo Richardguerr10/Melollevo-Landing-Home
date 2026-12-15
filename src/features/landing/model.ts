@@ -81,5 +81,7 @@ export interface CatalogFilters {
   vehicleType?: string;
   /** "En alianza con": clave de la empresa dueña (/vehicles/companies). Solo vehículos. */
   company?: string;
+  /** "Tipo de subasta": category_id del evento (tbl_categories). Solo vehículos. */
+  category?: number;
   search?: string;
 }

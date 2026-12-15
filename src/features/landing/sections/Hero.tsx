@@ -1,15 +1,64 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import arrowRight from "@/assets/icons/icon-arrow-right-light.svg";
-import heroBg from "@/assets/images/hero-bg.webp";
+import heroAutoIdeal from "@/assets/images/hero-auto-ideal.webp";
+import heroB2b from "@/assets/images/hero-b2b.webp";
+import heroFlotas from "@/assets/images/hero-flotas.webp";
+import heroPse from "@/assets/images/hero-pse.webp";
 import { CarouselArrow, CarouselDots } from "@/components/ui/Carousel";
 import { useSession } from "@/context/SessionContext";
-import { mainAppUrl, rememberRedirect, routes } from "@/lib/links";
+import { mainAppUrl, routes, sellUrl } from "@/lib/links";
 import type { Banner } from "@/types/api";
 
 import { useBanners } from "../hooks/useBanners";
 
 const AUTOPLAY_MS = 7000;
+
+/**
+ * Diapositivas del diseño (Banner Hero 270:14111, variantes 270:14112, 270:14110,
+ * 275:14304 y 278:14750). Son imágenes completas con el texto y el botón dentro de
+ * la foto; el título y la descripción van también como texto oculto para lectores
+ * de pantalla y buscadores, y toda la diapositiva enlaza al destino del botón.
+ */
+interface StaticSlide {
+  image: string;
+  title: string;
+  text: string;
+  cta: string;
+  href: string;
+  external?: boolean;
+}
+
+const STATIC_SLIDES: StaticSlide[] = [
+  {
+    image: heroFlotas,
+    title: "Encuentra unidades estándar, semi-estándar y de recambio operativo",
+    text: "Vehículos de desincorporación de flotas, utilitarios y unidades para reacondicionar. El inventario ideal para talleres, comerciantes y proyectos comerciales.",
+    cta: "Cómo funciona la subasta",
+    href: "#how-it-works",
+  },
+  {
+    image: heroB2b,
+    title: "Optimice la rotación de sus activos vehiculares y flotas corporativas",
+    text: "Conectamos los vehículos de su empresa con una red consolidada de compradores a nivel nacional a través de subastas electrónicas.",
+    cta: "Conoce nuestras soluciones B2B",
+    href: sellUrl(),
+    external: true,
+  },
+  {
+    image: heroPse,
+    title: "Participa y liquida tus vehículos fácil y seguro con PSE",
+    text: "Habilita tu garantía de seriedad al instante para empezar a ofertar y realiza el pago de tus vehículos adjudicados mediante PSE, Bre-B o trasferencia directa.",
+    cta: "Regístrate",
+    href: routes.register,
+  },
+  {
+    image: heroAutoIdeal,
+    title: "Tu próximo auto está a una puja de distancia. Tu auto ideal te espera.",
+    text: "Accede a un catálogo exclusivo de vehículos listos para ofertar en tiempo real. Regístrate, haz tu oferta y gana sin intermediarios ni sorpresas.",
+    cta: "Regístrate",
+    href: routes.register,
+  },
+];
 
 /**
  * Destino del clic de un banner: misma regla que constants/bannerRedirects.ts del
@@ -36,13 +85,20 @@ const bannerHref = (banner: Banner, loggedIn: boolean): { href: string; external
   return { href: mainAppUrl(target.path) };
 };
 
-/** Portada (99:2546 + 99:2671): la diapositiva del diseño y, tras ella, los banners. */
+/**
+ * Imagen de la diapositiva. El titular va dentro de la imagen, así que el carrusel
+ * mantiene la proporción del diseño (1440×526) y la imagen nunca se recorta.
+ */
+const slideImgClass = "size-full object-cover";
+
+/** Portada (Banner Hero 273:14163): las 4 diapositivas del diseño y, tras ellas, los banners del backend. */
 export const Hero = () => {
   const banners = useBanners();
   const { isAuthenticated } = useSession();
-  const slides = 1 + banners.length;
+  const slides = STATIC_SLIDES.length + banners.length;
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const touchX = useRef<number | null>(null);
 
   const go = useCallback((i: number) => setIndex((i + slides) % slides), [slides]);
 
@@ -52,74 +108,71 @@ export const Hero = () => {
     return () => clearInterval(t);
   }, [slides, paused]);
 
+  // En celular la altura baja para que quepa el texto de la imagen (anclada a la izquierda).
   return (
     <section
       id="home"
       aria-roledescription="carrusel"
       aria-label="Destacados"
-      className="relative h-[560px] overflow-hidden bg-bg-dark md:h-[526px]"
+      className="relative aspect-[1440/526] w-full overflow-hidden bg-bg-dark"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      // En celular (sin flechas) se cambia de diapositiva deslizando.
+      onTouchStart={e => (touchX.current = e.touches[0].clientX)}
+      onTouchEnd={e => {
+        if (touchX.current == null) return;
+        const dx = e.changedTouches[0].clientX - touchX.current;
+        touchX.current = null;
+        if (Math.abs(dx) > 50) go(index + (dx < 0 ? 1 : -1));
+      }}
     >
       <div
         className="flex h-full transition-transform duration-700 ease-out"
         style={{ transform: `translateX(-${index * 100}%)` }}
       >
-        <div className="relative h-full w-full shrink-0" aria-hidden={index !== 0}>
-          <img alt="" src={heroBg} className="ken-burns absolute inset-0 size-full object-cover" fetchPriority="high" />
-          <div className="absolute inset-0 bg-gradient-to-r from-black to-transparent" />
-          <div className="relative mx-auto flex h-full max-w-[1440px] items-center px-5 md:px-[104px]">
-            <div className="flex max-w-[600px] flex-col gap-6">
-              <div className="flex flex-col gap-4">
-                <h1 style={{ animationDelay: "120ms" }} className="hero-in font-display text-[44px] leading-[46px] tracking-[0.4px] text-text-on-dark md:text-display-xl">
-                  Compra vehículos de bancos y flotas,{" "}
-                  <span className="text-info-teal">por debajo del precio de mercado</span>
-                </h1>
-                <p style={{ animationDelay: "280ms" }} className="hero-in max-w-[560px] text-base leading-7 text-text-on-dark-muted md:text-lg">
-                  Mira fotos y precio de referencia sin registrarte. Puja desde tu celular, si no ganas, te devolvemos
-                  el 100% de tu garantía.
-                </p>
-              </div>
-              <div style={{ animationDelay: "440ms" }} className="hero-in flex flex-col items-start gap-3">
-                <a
-                  href="#como-funciona"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border-[1.5px] border-text-on-dark px-5 py-3 text-label-m text-text-on-dark transition-colors hover:bg-text-on-dark/10"
-                  tabIndex={index === 0 ? 0 : -1}
-                >
-                  Cómo funciona la subasta
-                  <img alt="" src={arrowRight} className="size-[18px]" />
-                </a>
-                <p className="text-caption text-text-on-dark-muted">
-                  Consulta los{" "}
-                  <a href={routes.help} className="text-text-on-dark underline" tabIndex={index === 0 ? 0 : -1}>
-                    términos y condiciones
-                  </a>
-                  .
-                </p>
-              </div>
+        {STATIC_SLIDES.map((slide, i) => {
+          const active = index === i;
+          const Heading = i === 0 ? "h1" : "h2";
+          return (
+            <div key={slide.image} className="relative h-full w-full shrink-0" aria-hidden={!active}>
+              <a
+                href={slide.href}
+                target={slide.external ? "_blank" : undefined}
+                rel={slide.external ? "noopener noreferrer" : undefined}
+                tabIndex={active ? 0 : -1}
+                className="block size-full"
+              >
+                <img
+                  alt=""
+                  src={slide.image}
+                  className={slideImgClass}
+                  fetchPriority={i === 0 ? "high" : undefined}
+                  loading={i === 0 ? undefined : "lazy"}
+                />
+                <span className="sr-only">
+                  <Heading>{slide.title}</Heading>
+                  <span>{slide.text}</span>
+                  <span>{slide.cta}</span>
+                </span>
+              </a>
             </div>
-          </div>
-        </div>
+          );
+        })}
 
         {banners.map((banner, i) => {
+          const pos = STATIC_SLIDES.length + i;
           const link = bannerHref(banner, isAuthenticated);
           const img = (
-            <img
-              alt={banner.name_image || "Banner"}
-              src={banner.image_url}
-              loading="lazy"
-              className="size-full object-cover"
-            />
+            <img alt={banner.name_image || "Banner"} src={banner.image_url} loading="lazy" className={slideImgClass} />
           );
           return (
-            <div key={banner.image_id} className="h-full w-full shrink-0 bg-bg-dark" aria-hidden={index !== i + 1}>
+            <div key={banner.image_id} className="h-full w-full shrink-0 bg-bg-dark" aria-hidden={index !== pos}>
               {link ? (
                 <a
                   href={link.href}
                   target={link.external ? "_blank" : undefined}
                   rel={link.external ? "noopener noreferrer" : undefined}
-                  tabIndex={index === i + 1 ? 0 : -1}
-                  onClick={() => link.href === routes.login && rememberRedirect(link.href)}
+                  tabIndex={index === pos ? 0 : -1}
                   className="block size-full"
                 >
                   {img}
@@ -135,18 +188,20 @@ export const Hero = () => {
       {slides > 1 && (
         <>
           <CarouselArrow
+            tone="light"
             direction="prev"
             label="Anterior"
             onClick={() => go(index - 1)}
-            className="absolute left-3 top-1/2 -translate-y-1/2 md:left-9"
+            className="absolute left-3 top-1/2 -translate-y-1/2 max-md:hidden md:left-9"
           />
           <CarouselArrow
+            tone="light"
             direction="next"
             label="Siguiente"
             onClick={() => go(index + 1)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 md:right-9"
+            className="absolute right-3 top-1/2 -translate-y-1/2 max-md:hidden md:right-9"
           />
-          <div className="absolute bottom-5 left-1/2 -translate-x-1/2">
+          <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 md:bottom-4">
             <CarouselDots count={slides} active={index} onSelect={go} label="Diapositiva" />
           </div>
         </>

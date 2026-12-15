@@ -46,11 +46,14 @@ const withSessionRefresh = (instance: AxiosInstance) => {
   return instance;
 };
 
-/** Instancia para un módulo del backend, p. ej. createApi("/auctionsvehicles"). */
-export const createApi = (prefix = ""): AxiosInstance =>
+/**
+ * Instancia para un módulo del backend, p. ej. createApi("/auctionsvehicles").
+ * `base` cambia el API (por defecto VITE_API_URL), p. ej. el de la landing en Go.
+ */
+export const createApi = (prefix = "", base = API_URL): AxiosInstance =>
   withSessionRefresh(
     axios.create({
-      baseURL: `${API_URL}${prefix}`,
+      baseURL: `${base}${prefix}`,
       withCredentials: true,
       timeout: 20000,
       headers: { Accept: "application/json" },

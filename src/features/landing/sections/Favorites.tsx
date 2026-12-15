@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
 
 import heartIcon from "@/assets/icons/icon-heart.svg";
-import { Reveal, TitleAccent } from "@/components/ui/Reveal";
+import { Reveal } from "@/components/ui/Reveal";
 import { useSession } from "@/context/SessionContext";
 import { rememberRedirect, routes } from "@/lib/links";
+
+import { RelatedLotCard } from "@/features/detail/components/Related";
+import { fromPublicId } from "@/lib/publicId";
 
 import { CardSkeleton, VehicleCard } from "../components/CatalogCards";
 import { useFavorites } from "../hooks/useFavorites";
@@ -14,14 +17,16 @@ import type { LandingEvent } from "../model";
 const COLLAPSED = 4;
 
 /**
- * "Mis favoritos": los vehículos marcados con el corazón que siguen en subasta.
- * Solo aparece si hay favoritos. Con sesión vienen del backend (/favorites);
- * sin sesión, de este navegador.
+ * "Mis favoritos": los vehículos y lotes marcados con el corazón (o "Seguir") que
+ * siguen en subasta, del más reciente al más antiguo. Solo aparece si hay favoritos.
+ * Los guarda el servicio Go: con sesión, en la cuenta; sin ella, en este navegador.
  */
 export const Favorites = ({ events }: { events: LandingEvent[] }) => {
-  const { vehicleIds } = useFavorites();
+  const { vehicleIds, lots, lotCount, count, loaded } = useFavorites();
   const { isAuthenticated } = useSession();
-  const { vehicles, unavailable, loading } = useFavoriteVehicles(vehicleIds);
+  const { vehicles, unavailable: vehiclesGone, loading: vehiclesLoading } = useFavoriteVehicles(vehicleIds);
+  const loading = vehiclesLoading || !loaded;
+  const unavailable = vehiclesGone + Math.max(lotCount - lots.length, 0);
   const [expanded, setExpanded] = useState(false);
 
   const guaranteeByAuction = useMemo(
@@ -29,12 +34,17 @@ export const Favorites = ({ events }: { events: LandingEvent[] }) => {
     [events],
   );
 
-  if (vehicleIds.length === 0) return null;
+  if (count === 0) return null;
 
-  const visible = expanded ? vehicles : vehicles.slice(0, COLLAPSED);
+  // Vehículos y lotes juntos, del más reciente al más antiguo (orden de vehicleIds y lots).
+  const cards = [
+    ...vehicles.map(v => ({ key: `v${v.vehicleId}`, vehicle: v })),
+    ...lots.map(l => ({ key: `l${fromPublicId(l.code) ?? l.code}`, lot: l })),
+  ];
+  const visible = expanded ? cards : cards.slice(0, COLLAPSED);
 
   return (
-    <section id="favoritos" className="scroll-mt-20 bg-surface-light px-5 py-14 md:px-[104px]">
+    <section id="favorites" className="scroll-mt-20 bg-surface-light px-5 py-14 md:px-[104px]">
       <div className="mx-auto flex max-w-[1232px] flex-col gap-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <Reveal className="flex flex-col gap-1.5">
@@ -43,13 +53,12 @@ export const Favorites = ({ events }: { events: LandingEvent[] }) => {
               Guardados por ti
             </p>
             <h2 className="font-display text-[32px] leading-[34px] tracking-[0.3px] text-black">Mis favoritos</h2>
-            <TitleAccent />
             <p className="text-base text-text-tertiary">
               {loading
                 ? "Cargando tus favoritos…"
-                : vehicles.length === 1
-                  ? "1 vehículo que guardaste sigue en subasta"
-                  : `${vehicles.length} vehículos que guardaste siguen en subasta`}
+                : cards.length === 1
+                  ? "1 favorito que guardaste sigue en subasta"
+                  : `${cards.length} favoritos que guardaste siguen en subasta`}
               {unavailable > 0 && ` · ${unavailable} ya no ${unavailable === 1 ? "está disponible" : "están disponibles"}`}
             </p>
           </Reveal>
@@ -70,40 +79,39 @@ export const Favorites = ({ events }: { events: LandingEvent[] }) => {
 
         {loading ? (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {Array.from({ length: Math.min(vehicleIds.length, COLLAPSED) }, (_, i) => (
+            {Array.from({ length: Math.min(count, COLLAPSED) }, (_, i) => (
               <CardSkeleton key={i} />
             ))}
           </div>
-        ) : vehicles.length === 0 ? (
+        ) : cards.length === 0 ? (
           <div className="flex min-h-32 items-center justify-center rounded-xl border border-dashed border-border-light bg-bg-light px-6 text-center text-text-secondary">
             Tus favoritos ya no están en subasta. Marca otros con el corazón en el catálogo.
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {visible.map((vehicle, i) => (
-              <Reveal
-                key={vehicle.vehicleId}
-                variant="scale"
-                delay={(i % COLLAPSED) * 90}
-                className="flex [&>*]:flex-1"
-              >
-                <VehicleCard
-                  vehicle={vehicle}
-                  hasGuarantee={!!(vehicle.auction_id && guaranteeByAuction.get(vehicle.auction_id))}
-                />
+            {visible.map((card, i) => (
+              <Reveal key={card.key} variant="scale" delay={(i % COLLAPSED) * 90} className="flex [&>*]:flex-1">
+                {"vehicle" in card && card.vehicle ? (
+                  <VehicleCard
+                    vehicle={card.vehicle}
+                    hasGuarantee={!!(card.vehicle.auction_id && guaranteeByAuction.get(card.vehicle.auction_id))}
+                  />
+                ) : "lot" in card && card.lot ? (
+                  <RelatedLotCard lot={card.lot} auction={card.lot.auction} />
+                ) : null}
               </Reveal>
             ))}
           </div>
         )}
 
-        {vehicles.length > COLLAPSED && (
+        {cards.length > COLLAPSED && (
           <div className="flex justify-center">
             <button
               type="button"
               onClick={() => setExpanded(e => !e)}
               className="rounded-lg border-[1.5px] border-text-primary px-6 py-3 text-label-m text-text-primary transition duration-200 hover:bg-text-primary hover:text-surface-light active:scale-[0.97] motion-safe:hover:-translate-y-0.5"
             >
-              {expanded ? "Ver menos" : `Ver todos mis favoritos (${vehicles.length})`}
+              {expanded ? "Ver menos" : `Ver todos mis favoritos (${cards.length})`}
             </button>
           </div>
         )}

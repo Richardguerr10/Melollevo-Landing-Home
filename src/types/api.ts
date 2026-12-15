@@ -196,3 +196,34 @@ export interface CurrentUser {
   email: string;
   role: { role_name: string };
 }
+
+/*
+ * Listado de subastas (features/auctions): filtros que /vehicles/online ya acepta
+ * y que el home no usa. Se agregan por fusión de interfaces para no tocar las de arriba.
+ */
+export interface OnlineVehiclesQuery {
+  /** Ciudad de matrícula (ILIKE). */
+  city?: string;
+  /** Año del modelo, inclusive. */
+  min_year?: number;
+  max_year?: number;
+  /** Kilometraje, inclusive. */
+  min_mileage?: number;
+  max_mileage?: number;
+  /** Precio base (initial_base_value), inclusive. */
+  min_base_price?: number;
+  max_base_price?: number;
+  fuel_type?: string;
+  traction_type?: string;
+  body_type?: string;
+  transmission_type?: string;
+  /** Último dígito de la placa (0–9). */
+  plate_digit?: number;
+}
+
+export interface FilterOptions {
+  fuel_types?: string[];
+  traction_types?: string[];
+  transmission_types?: string[];
+  body_types?: string[];
+}

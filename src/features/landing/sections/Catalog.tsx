@@ -2,14 +2,15 @@ import { forwardRef, useMemo } from "react";
 
 import arrowRight from "@/assets/icons/icon-arrow-right-dark.svg";
 import { FilterDropdown } from "@/components/ui/FilterDropdown";
+import { Reveal } from "@/components/ui/Reveal";
 import { formatCount } from "@/lib/format";
-import { Reveal, TitleAccent } from "@/components/ui/Reveal";
+import { linkHandler, pageUrl } from "@/lib/router";
 
 import { CardSkeleton, LotCard, VehicleCard } from "../components/CatalogCards";
-import { CATALOG_LOAD_MORE_SIZE, useCatalog, useFilterOptions } from "../hooks/useCatalog";
+import { CATALOG_INITIAL_SIZE, CATALOG_LOAD_MORE_SIZE, useCatalog, useFilterOptions } from "../hooks/useCatalog";
 import { type CatalogFilters, type LandingEvent } from "../model";
 
-/** Catálogo "Vehículos y lotes disponibles" (107:3553). */
+/** Catálogo "Vehículos y lotes disponibles" (112:4712): cabecera 112:4713, filtros 112:4722, grilla 112:4743. */
 export const Catalog = forwardRef<
   HTMLElement,
   {
@@ -30,6 +31,16 @@ export const Catalog = forwardRef<
 
   const modeEvents = events.filter(e => e.kind === filters.mode);
   const eventOptions = modeEvents.map(e => ({ value: String(e.id), label: `#${e.id} · ${e.name}` }));
+  // "Tipo de subasta": las categorías de los eventos de vehículos activos (Subasta, Litigio…).
+  const categoryOptions = useMemo(() => {
+    const seen = new Map<number, string>();
+    for (const e of events) {
+      if (e.kind === "vehicles" && e.categoryId != null && !seen.has(e.categoryId)) {
+        seen.set(e.categoryId, e.categoryName ?? `Categoría ${e.categoryId}`);
+      }
+    }
+    return [...seen].map(([value, label]) => ({ value: String(value), label }));
+  }, [events]);
 
   const isVehicles = filters.mode === "vehicles";
   const hasFilters = !!(
@@ -37,33 +48,34 @@ export const Catalog = forwardRef<
     filters.brand ||
     filters.vehicleType ||
     filters.company ||
+    filters.category ||
     filters.search ||
     !isVehicles
   );
   const unit = isVehicles ? "vehículos" : "lotes";
+  const allUrl = pageUrl("auctions");
 
   return (
-    <section ref={ref} id="catalogo" className="scroll-mt-20 bg-bg-light px-5 pb-12 pt-14 md:px-[104px]">
+    <section ref={ref} id="catalog" className="scroll-mt-20 bg-bg-light px-5 pb-8 pt-[42px] md:px-[104px]">
       <div className="mx-auto flex max-w-[1232px] flex-col gap-8">
         <div className="flex flex-col gap-[26px]">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <Reveal className="flex flex-col gap-1.5">
               <h2 className="font-display text-[32px] leading-[34px] tracking-[0.3px] text-black">
                 Vehículos y lotes disponibles
               </h2>
-              <TitleAccent />
-              <p className="text-base text-text-tertiary">Revisa los vehículos en subasta de todos los eventos</p>
+              <p className="text-base text-text-tertiary">
+                Observa todos los vehículos disponibles en subasta y puja por el que te guste.
+              </p>
             </Reveal>
-            {hasFilters && (
-              <button
-                type="button"
-                onClick={() => onChange({ mode: "vehicles" })}
-                className="flex items-center gap-1 text-base font-medium text-[#333] hover:underline"
-              >
-                Ver todos los vehículos
-                <img alt="" src={arrowRight} className="size-4" />
-              </button>
-            )}
+            <a
+              href={allUrl}
+              onClick={linkHandler(allUrl)}
+              className="flex items-center gap-1 text-base font-medium text-[#333] hover:underline"
+            >
+              Ver todos los vehículos
+              <img alt="" src={arrowRight} className="size-4" />
+            </a>
           </div>
 
           <div className="flex flex-col gap-[22px]">
@@ -87,8 +99,8 @@ export const Catalog = forwardRef<
                     onChange={vehicleType => onChange({ ...filters, vehicleType })}
                   />
                   <FilterDropdown
-                    // Por defecto el catálogo muestra vehículos individuales: la píldora lo dice.
-                    label="Vehículos individuales"
+                    // Por defecto el catálogo muestra vehículos individuales; "Lotes" cambia a subastas por lotes.
+                    label="Lotes"
                     value={isVehicles ? undefined : "lots"}
                     allLabel="Vehículos individuales"
                     options={[{ value: "lots", label: "Lotes en subasta" }]}
@@ -107,22 +119,32 @@ export const Catalog = forwardRef<
                     onChange={company => onChange({ ...filters, company })}
                   />
                   <FilterDropdown
-                    label="Evento"
-                    value={filters.eventId ? String(filters.eventId) : undefined}
-                    allLabel="Todos los eventos"
-                    options={eventOptions}
-                    onChange={v => onChange({ ...filters, eventId: v ? Number(v) : undefined })}
+                    label="Tipo de subasta"
+                    value={filters.category ? String(filters.category) : undefined}
+                    disabled={!isVehicles}
+                    allLabel="Todos los tipos"
+                    options={categoryOptions}
+                    onChange={v => onChange({ ...filters, category: v ? Number(v) : undefined })}
                   />
+                  {/* No está en el diseño: aparece solo cuando "Ir a pujar" filtra por una subasta, para poder quitarla. */}
+                  {filters.eventId && (
+                    <FilterDropdown
+                      label="Subasta"
+                      value={String(filters.eventId)}
+                      allLabel="Todas las subastas"
+                      options={eventOptions}
+                      onChange={v => onChange({ ...filters, eventId: v ? Number(v) : undefined })}
+                    />
+                  )}
                 </div>
-                {hasFilters && (
-                  <button
-                    type="button"
-                    onClick={() => onChange({ mode: "vehicles" })}
-                    className="text-label-s text-text-secondary underline hover:text-text-primary"
-                  >
-                    Limpiar filtros
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onChange({ mode: "vehicles" })}
+                  disabled={!hasFilters}
+                  className="text-label-s text-text-secondary underline hover:text-text-primary disabled:cursor-default disabled:hover:text-text-secondary"
+                >
+                  Limpiar filtros
+                </button>
               </div>
               <p className="px-3.5 text-xs leading-5 text-text-secondary" aria-live="polite">
                 {loading
@@ -137,7 +159,7 @@ export const Catalog = forwardRef<
               <EmptyState text={error} />
             ) : loading ? (
               <Grid>
-                {Array.from({ length: 4 }, (_, i) => (
+                {Array.from({ length: CATALOG_INITIAL_SIZE }, (_, i) => (
                   <CardSkeleton key={i} />
                 ))}
               </Grid>
@@ -146,7 +168,7 @@ export const Catalog = forwardRef<
                 text={
                   hasFilters
                     ? `No encontramos ${unit} con estos filtros.`
-                    : `No hay ${unit} publicados en este momento. Vuelve pronto o déjanos tu número abajo.`
+                    : `No hay ${unit} publicados en este momento. Vuelve pronto.`
                 }
               />
             ) : (
@@ -176,15 +198,8 @@ export const Catalog = forwardRef<
           </div>
         </div>
 
-        {!loading && !error && items.length > 0 && (
-          <LoadMore
-            shown={items.length}
-            total={total}
-            unit={unit}
-            hasMore={hasMore}
-            loading={loadingMore}
-            onClick={() => void loadMore()}
-          />
+        {!loading && !error && hasMore && (
+          <LoadMore unit={unit} loading={loadingMore} onClick={() => void loadMore()} />
         )}
       </div>
     </section>
@@ -199,79 +214,23 @@ const Appear = ({ delay, children }: { delay: number; children: React.ReactNode 
   </div>
 );
 
-/**
- * "Cargar más": barra de progreso de lo mostrado, flecha que rebota al pasar el
- * mouse, el botón se hunde al presionar y muestra un spinner mientras carga.
- */
-const LoadMore = ({
-  shown,
-  total,
-  unit,
-  hasMore,
-  loading,
-  onClick,
-}: {
-  shown: number;
-  total: number;
-  unit: string;
-  hasMore: boolean;
-  loading: boolean;
-  onClick: () => void;
-}) => {
-  const progress = total ? Math.min(100, (shown / total) * 100) : 100;
-  return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex w-full max-w-60 flex-col items-center gap-2">
-        <p className="text-xs text-text-secondary">
-          Has visto {formatCount(shown)} de {formatCount(total)} {unit}
-        </p>
-        <div className="h-1 w-full overflow-hidden rounded-full bg-border-light" aria-hidden>
-          <div
-            className="h-full rounded-full bg-action-primary transition-[width] duration-700 ease-out"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-      </div>
-      {hasMore && (
-        <button
-          type="button"
-          onClick={onClick}
-          disabled={loading}
-          aria-busy={loading}
-          className="group inline-flex items-center gap-2 rounded-lg border-[1.5px] border-text-primary px-6 py-3 text-label-m text-text-primary transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-text-primary hover:text-surface-light hover:shadow-card active:translate-y-0 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-80 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-        >
-          {loading ? (
-            <>
-              <span
-                aria-hidden
-                className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent"
-              />
-              Cargando {unit}…
-            </>
-          ) : (
-            <>
-              Cargar más {unit}
-              <svg
-                aria-hidden
-                viewBox="0 0 16 16"
-                className="size-4 transition-transform duration-200 group-hover:translate-y-0.5 motion-safe:group-hover:animate-nudge-down"
-              >
-                <path
-                  d="M8 3v9m0 0-4-4m4 4 4-4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </>
-          )}
-        </button>
+/** "Cargar más vehículos" (112:5011): se hunde al presionar y muestra un spinner mientras carga. */
+const LoadMore = ({ unit, loading, onClick }: { unit: string; loading: boolean; onClick: () => void }) => (
+  <div className="flex justify-center">
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={loading}
+      aria-busy={loading}
+      className="group inline-flex items-center gap-2 rounded-lg border-[1.5px] border-text-primary px-5 py-3 text-label-m text-text-primary transition duration-200 ease-out hover:bg-text-primary hover:text-surface-light active:scale-[0.97] disabled:pointer-events-none disabled:opacity-80 motion-reduce:transition-none"
+    >
+      {loading && (
+        <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent" />
       )}
-    </div>
-  );
-};
+      {loading ? `Cargando ${unit}…` : `Cargar más ${unit}`}
+    </button>
+  </div>
+);
 
 const Grid = ({ children }: { children: React.ReactNode }) => (
   <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">{children}</div>

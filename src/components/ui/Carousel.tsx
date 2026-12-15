@@ -1,24 +1,39 @@
+import caretLeftDark from "@/assets/icons/icon-caret-left-dark.svg";
 import caretLeft from "@/assets/icons/icon-caret-left-light.svg";
 
-/** Flecha circular de los carruseles (Frame 12/13 del diseño). */
+/**
+ * Flecha circular de los carruseles (Frame 12/13 del diseño).
+ * tone "dark": borde blanco sobre fondos oscuros (franja de eventos);
+ * tone "light": círculo blanco con sombra sobre fotos (Banner Hero 270:14114).
+ */
 export const CarouselArrow = ({
   direction,
   onClick,
   label,
   className = "",
+  tone = "dark",
 }: {
   direction: "prev" | "next";
   onClick: () => void;
   label: string;
   className?: string;
+  tone?: "dark" | "light";
 }) => (
   <button
     type="button"
     onClick={onClick}
     aria-label={label}
-    className={`flex size-8 shrink-0 items-center justify-center rounded-2xl border border-white bg-black/20 p-[7px] backdrop-blur-[1px] transition hover:bg-white/15 ${className}`}
+    className={`flex size-8 shrink-0 items-center justify-center rounded-2xl border p-[7px] transition ${
+      tone === "light"
+        ? "border-surface-light-2 bg-white drop-shadow-[0_4px_4px_#0000001a] hover:bg-surface-light-2"
+        : "border-white bg-black/20 backdrop-blur-[1px] hover:bg-white/15"
+    } ${className}`}
   >
-    <img alt="" src={caretLeft} className={`size-[18px] ${direction === "next" ? "rotate-180" : ""}`} />
+    <img
+      alt=""
+      src={tone === "light" ? caretLeftDark : caretLeft}
+      className={`size-[18px] ${direction === "next" ? "rotate-180" : ""}`}
+    />
   </button>
 );
 

@@ -17,7 +17,7 @@ import { PartnerLogo } from "@/components/ui/PartnerLogo";
 import { useEventPreview } from "../hooks/useEventPreview";
 import { countdownTarget, itemsLabel, type LandingEvent } from "../model";
 
-/** Franja del evento destacado (99:2662), con un carrusel por evento activo. */
+/** Franja del evento destacado (Banner Subastas 276:14547), con un carrusel por evento activo. */
 export const EventStrip = ({
   events,
   loading,
@@ -122,7 +122,7 @@ const NoEvents = () => (
   </div>
 );
 
-const NotifyLink = ({ message }: { message: string }) => (
+const NotifyLink = ({ message, label = "Avísame por WhatsApp cuando abra" }: { message: string; label?: string }) => (
   <a
     href={whatsappUrl(message)}
     target="_blank"
@@ -130,7 +130,7 @@ const NotifyLink = ({ message }: { message: string }) => (
     className="flex items-center justify-center gap-2 text-label-m text-text-on-dark underline"
   >
     <img alt="" src={bellIcon} className="size-[18px]" />
-    Avísame por WhatsApp cuando abra
+    {label}
   </a>
 );
 
@@ -165,21 +165,21 @@ const EventSlide = ({
           <div className="strip-item flex items-center justify-between gap-4" style={step(0)}>
             <div className="flex min-w-0 flex-col gap-1">
               <h2 className="truncate font-display text-[32px] leading-8 text-text-on-dark">{event.name}</h2>
-              <div className="flex items-center gap-6">
-                <p className="text-sm text-text-on-dark-muted">
-                  Evento <span className="font-semibold">#{event.id}</span>
-                </p>
+              <div className="flex items-center gap-3">
                 <span
                   className={`rounded-[5px] px-2 py-1 text-xs font-medium leading-[18px] text-white ${
                     event.isLive ? "bg-action-primary" : "bg-status-scheduled"
                   }`}
                 >
-                  {event.isLive ? "En vivo" : "Programado"}
+                  {event.isLive ? "Abierta" : "Programada"}
                 </span>
+                <p className="text-sm text-text-on-dark-muted">
+                  Subasta <span className="font-semibold">#{event.id}</span>
+                </p>
               </div>
             </div>
             {partner && (
-              <div className="flex w-[123px] shrink-0 flex-col items-center gap-1">
+              <div className="flex w-[123px] shrink-0 flex-col items-center gap-1 md:w-[105px]">
                 <p className="text-caption text-text-on-dark-muted">En alianza con</p>
                 <PartnerLogo partner={partner} className="h-8 w-[123px]" />
               </div>
@@ -217,32 +217,37 @@ const EventSlide = ({
         {/* Cuenta regresiva e información */}
         <div className="strip-item flex w-full flex-col gap-3 md:w-[433px]" style={step(3)}>
           <div className="flex flex-col gap-2">
-            <p className="text-overline text-text-on-dark-muted">{event.isLive ? "Termina en:" : "Empieza en:"}</p>
+            <p className="text-overline text-text-on-dark-muted">{event.isLive ? "Cierra en:" : "Abre en:"}</p>
             <div className="grid grid-cols-4 gap-2" role="timer" aria-live="off">
               {(
                 [
-                  [parts.days, "días"],
-                  [parts.hours, "horas"],
+                  [parts.days, parts.days === 1 ? "día" : "días"],
+                  [parts.hours, parts.hours === 1 ? "hora" : "horas"],
                   [parts.minutes, "min"],
                   [parts.seconds, "seg"],
                 ] as const
               ).map(([value, label]) => (
-                <div key={label} className="flex flex-col items-center rounded-lg bg-surface-dark-2 py-2.5">
+                // Las claves son fijas por posición: el singular/plural no remonta la casilla.
+                <div key={label.slice(0, 3)} className="flex flex-col items-center rounded-lg bg-[#d9001266] py-2.5">
                   <span className="overflow-hidden text-[28px] font-bold leading-8 text-text-on-dark tabular-nums">
                     {/* La clave cambia con el valor: cada número nuevo entra con un pequeño salto. */}
                     <span key={value} className="digit-tick">
                       {pad2(value)}
                     </span>
                   </span>
-                  <span className="text-caption text-text-on-dark-muted">{label}</span>
+                  <span className="text-caption text-white">{label}</span>
                 </div>
               ))}
             </div>
           </div>
           <dl className="grid grid-cols-1 gap-3 text-label-s text-text-on-dark sm:grid-cols-2 sm:gap-x-4">
-            <InfoItem icon={calendarIcon} label="Abre" value={`Abre: ${formatEventDate(event.startAt)}`} />
+            <InfoItem
+              icon={calendarIcon}
+              label="Apertura"
+              value={`${event.isLive ? "Abrió" : "Abre"}: ${formatEventDate(event.startAt)}`}
+            />
             <InfoItem icon={flagIcon} label="Cierra" value={`Cierra: ${formatEventDate(event.endAt)}`} />
-            <InfoItem icon={mapPinIcon} label="Modalidad" value="Subasta virtual" />
+            <InfoItem icon={mapPinIcon} label="Alcance" value="Nacional" />
             <InfoItem
               icon={carIcon}
               label="Precios"
@@ -250,7 +255,7 @@ const EventSlide = ({
                 preview?.restricted
                   ? "Evento privado"
                   : preview?.minPrice
-                    ? `Precios desde ${formatPrice(preview.minPrice)}`
+                    ? `Base desde ${formatPrice(preview.minPrice)}`
                     : `${event.itemsCount} ${itemsLabel(event)}`
               }
             />
@@ -265,13 +270,12 @@ const EventSlide = ({
           className="w-full transition-transform duration-200 active:scale-[0.97] motion-safe:hover:-translate-y-0.5"
           onClick={() => onViewEvent(event)}
         >
-          Ver {event.itemsCount === 1 ? "el" : `los ${event.itemsCount}`} {itemsLabel(event)}
+          Ir a pujar
         </Button>
-        {!event.isLive && (
-          <NotifyLink
-            message={`Hola, quiero que me avisen por WhatsApp cuando abra el evento #${event.id} (${event.name}) de Me lo llevo.`}
-          />
-        )}
+        <NotifyLink
+          label={event.isLive ? "Avísame por WhatsApp cuando cierre" : "Avísame por WhatsApp cuando abra"}
+          message={`Hola, quiero que me avisen por WhatsApp cuando ${event.isLive ? "cierre" : "abra"} la subasta #${event.id} (${event.name}) de Me lo llevo.`}
+        />
       </div>
     </div>
   );

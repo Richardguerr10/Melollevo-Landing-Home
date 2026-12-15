@@ -8,8 +8,8 @@ import type { OnlineVehicle, PublicLot } from "@/types/api";
 
 import type { CatalogFilters } from "../model";
 
-/** Se muestran los 4 primeros; cada "Cargar más" trae 8 (dos filas en escritorio). */
-export const CATALOG_INITIAL_SIZE = 4;
+/** Se muestran 8 (dos filas en escritorio, como el diseño v3.1); cada "Cargar más" trae 8 más. */
+export const CATALOG_INITIAL_SIZE = 8;
 export const CATALOG_LOAD_MORE_SIZE = 8;
 
 export type CatalogItem = { kind: "vehicle"; data: OnlineVehicle } | { kind: "lot"; data: PublicLot };
@@ -33,6 +33,7 @@ const fetchPage = async (filters: CatalogFilters, skip: number, limit: number): 
     brand: filters.brand,
     model: filters.vehicleType,
     company: filters.company,
+    category: filters.category,
     search: filters.search?.trim() || undefined,
     skip,
     limit,

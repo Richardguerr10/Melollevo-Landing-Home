@@ -7,6 +7,29 @@ export interface FilterOption {
   label: string;
 }
 
+/** Estilo de la píldora (filter/* del diseño): oscura cuando está activa. */
+const pillClass = (active: boolean) =>
+  `flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-label-s transition-colors disabled:opacity-40 ${
+    active
+      ? "border-text-primary bg-text-primary text-surface-light"
+      : "border-border-light bg-surface-light text-text-primary hover:border-text-tertiary"
+  }`;
+
+/** Píldora sin lista (p. ej. un orden): se activa y desactiva con un clic. */
+export const FilterPill = ({
+  label,
+  active,
+  onToggle,
+}: {
+  label: string;
+  active: boolean;
+  onToggle: () => void;
+}) => (
+  <button type="button" aria-pressed={active} onClick={onToggle} className={`shrink-0 ${pillClass(active)}`}>
+    {label}
+  </button>
+);
+
 /** Píldora de filtro del catálogo (filter/* del diseño) con su lista de opciones. */
 export const FilterDropdown = ({
   label,
@@ -56,11 +79,7 @@ export const FilterDropdown = ({
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen(o => !o)}
-        className={`flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-label-s transition-colors disabled:opacity-40 ${
-          selected
-            ? "border-text-primary bg-text-primary text-surface-light"
-            : "border-border-light bg-surface-light text-text-primary hover:border-text-tertiary"
-        }`}
+        className={pillClass(!!selected)}
       >
         <span className="max-w-[180px] truncate">{selected ? selected.label : label}</span>
         <img

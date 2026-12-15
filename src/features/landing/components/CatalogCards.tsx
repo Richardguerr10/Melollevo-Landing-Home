@@ -1,4 +1,8 @@
+import { useState } from "react";
+
+import caretLeftWhite from "@/assets/icons/icon-caret-left-white.svg";
 import checkIcon from "@/assets/icons/icon-check.svg";
+import gavelWhiteIcon from "@/assets/icons/icon-gavel-white.svg";
 import gavelIcon from "@/assets/icons/icon-gavel.svg";
 import heartIcon from "@/assets/icons/icon-heart.svg";
 import infoIcon from "@/assets/icons/icon-info.svg";
@@ -8,14 +12,15 @@ import { ButtonLink } from "@/components/ui/Button";
 import { useNow } from "@/hooks/useNow";
 import { countdownParts, pad2, parseDateTime } from "@/lib/dates";
 import { formatKm, formatPrice } from "@/lib/format";
-import { rememberRedirect, routes } from "@/lib/links";
+import { routes } from "@/lib/links";
+import { linkHandler } from "@/lib/router";
 import type { OnlineVehicle, PublicLot } from "@/types/api";
 
 import { useFavorites } from "../hooks/useFavorites";
 
-/* ---------- piezas comunes de la tarjeta (Vehicle Card 60:168) ---------- */
+/* ---------- piezas comunes de la tarjeta (Card v3.1, 174:3184) ---------- */
 
-const CardShell = ({ children }: { children: React.ReactNode }) => (
+export const CardShell = ({ children }: { children: React.ReactNode }) => (
   <article className="group/card flex flex-col overflow-hidden rounded-xl border border-border-light bg-surface-light shadow-card transition duration-200 ease-out motion-safe:hover:-translate-y-1 hover:shadow-[0_12px_28px_rgba(0,0,0,0.12)]">
     {children}
   </article>
@@ -41,7 +46,9 @@ const MediaCountdown = ({ startAt, endAt }: { startAt: Date | null; endAt: Date 
         {units.map(([value, label]) => (
           <div
             key={label}
-            className="flex h-[42px] w-[45px] flex-col items-center justify-center rounded-[5px] border border-[#616161] bg-[#1e1e1eb3] text-center text-white backdrop-blur-[2px]"
+            className={`flex h-[42px] w-[45px] flex-col items-center justify-center rounded-[5px] border text-center text-white backdrop-blur-[2px] ${
+              opens ? "border-[#616161] bg-[#1e1e1eb3]" : "border-[#ea5454] bg-[#ac5151b3]"
+            }`}
           >
             <span className="-mb-1 text-[15px] font-semibold leading-5 tabular-nums">{pad2(value)}</span>
             <span className="text-[10px] font-medium leading-[18px]">{label}</span>
@@ -52,14 +59,14 @@ const MediaCountdown = ({ startAt, endAt }: { startAt: Date | null; endAt: Date 
   );
 };
 
-const Media = ({
-  image,
+export const Media = ({
+  images,
   alt,
   favoriteId,
   startAt,
   endAt,
 }: {
-  image?: string;
+  images: string[];
   alt: string;
   favoriteId: string;
   startAt: Date | null;
@@ -67,17 +74,48 @@ const Media = ({
 }) => {
   const { isFavorite, toggle } = useFavorites();
   const fav = isFavorite(favoriteId);
+  const [index, setIndex] = useState(0);
+  const count = images.length;
+  const go = (step: number) => setIndex(i => (i + step + count) % count);
   return (
     <div className="relative h-[198px] w-full overflow-hidden bg-surface-light-2">
-      {image && (
+      {count > 0 && (
         <img
-          alt={alt}
-          src={image}
+          key={images[index]}
+          alt={count > 1 ? `${alt} (foto ${index + 1} de ${count})` : alt}
+          src={images[index]}
           loading="lazy"
           className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out motion-safe:group-hover/card:scale-[1.04]"
         />
       )}
       <div className="absolute inset-x-0 bottom-0 h-[125px] bg-gradient-to-b from-transparent from-[1.2%] to-black/55 to-[68.4%]" />
+      {count > 1 && (
+        <>
+          {(["prev", "next"] as const).map(dir => (
+            <button
+              key={dir}
+              type="button"
+              onClick={() => go(dir === "next" ? 1 : -1)}
+              aria-label={dir === "next" ? "Foto siguiente" : "Foto anterior"}
+              className={`absolute top-[88px] flex size-[22px] items-center justify-center rounded-full bg-black/50 transition-colors hover:bg-black/70 ${
+                dir === "next" ? "right-2" : "left-2"
+              }`}
+            >
+              <img alt="" src={caretLeftWhite} className={`size-4 ${dir === "next" ? "rotate-180" : ""}`} />
+            </button>
+          ))}
+          <div className="absolute right-[7px] top-[181px] flex items-center gap-[2.133px]" aria-hidden>
+            {images.slice(0, 4).map((src, i) => (
+              <span
+                key={src + i}
+                className={`h-[4.8px] rounded-[2.667px] transition-all ${
+                  i === Math.min(index, 3) ? "w-[19.2px] bg-[#d9d9d9]" : "w-[10.133px] bg-white/50"
+                }`}
+              />
+            ))}
+          </div>
+        </>
+      )}
       <button
         type="button"
         onClick={() => toggle(favoriteId)}
@@ -100,19 +138,53 @@ const Media = ({
   );
 };
 
-const Tag = ({
+type TagTone = "teal" | "red" | "black" | "neutral";
+
+const TAG_TONES: Record<TagTone, string> = {
+  teal: "bg-info-teal text-info-teal-ink",
+  red: "bg-[#ea5454] text-white",
+  black: "bg-black text-white",
+  neutral: "bg-surface-light-2 text-text-secondary",
+};
+
+/**
+ * Etiqueta de la categoría de la subasta (v3.1): Subasta (teal), Litigio (rojo) y
+ * Lote (negro). Los ids son los de tbl_categories (ver categoryColors.ts).
+ */
+const CATEGORY_TAGS: Record<number, { label: string; tone: TagTone }> = {
+  1: { label: "Subasta", tone: "teal" },
+  2: { label: "Litigio", tone: "red" },
+  3: { label: "Lote", tone: "black" },
+  4: { label: "Solvencia", tone: "teal" },
+};
+
+const CategoryTag = ({ id, name }: { id?: number | null; name?: string | null }) => {
+  const tag = (id != null && CATEGORY_TAGS[id]) || { label: name?.replace(/^subasta\s+/i, "") || "Subasta", tone: "teal" as const };
+  return (
+    <Tag icon={tag.tone === "teal" ? gavelIcon : gavelWhiteIcon} tone={tag.tone}>
+      {tag.label}
+    </Tag>
+  );
+};
+
+/** "Subasta #457": la palabra va un punto más pequeña que el número. */
+export const AuctionTag = ({ id }: { id: number }) => (
+  <Tag>
+    <span className="text-[10px]">Subasta</span> #{id}
+  </Tag>
+);
+
+export const Tag = ({
   icon,
   children,
   tone = "neutral",
 }: {
   icon?: string;
   children: React.ReactNode;
-  tone?: "teal" | "neutral";
+  tone?: TagTone;
 }) => (
   <span
-    className={`flex items-center gap-[3.866px] rounded-full px-[7.731px] py-[2.899px] text-[11.597px] leading-[15.463px] whitespace-nowrap ${
-      tone === "teal" ? "bg-info-teal text-info-teal-ink" : "bg-surface-light-2 text-text-secondary"
-    }`}
+    className={`flex items-center justify-center gap-[3.866px] rounded-full px-[7.731px] py-[2.899px] text-[11.597px] leading-[15.463px] whitespace-nowrap ${TAG_TONES[tone]}`}
   >
     {icon && <img alt="" src={icon} className="size-[11.597px]" />}
     {children}
@@ -120,7 +192,7 @@ const Tag = ({
 );
 
 /** Ícono de ubicación del diseño (110:4608): placa con cuatro puntos. */
-const PlateIcon = () => (
+export const PlateIcon = () => (
   <span className="flex size-4 items-center justify-center" aria-hidden>
     <span className="relative h-[10.18px] w-4 rounded-[2.9px] border-[1.455px] border-text-tertiary">
       {[
@@ -135,7 +207,7 @@ const PlateIcon = () => (
   </span>
 );
 
-const PriceBlock = ({ label, price, hint }: { label: string; price?: number | null; hint?: string }) => (
+export const PriceBlock = ({ label, price, hint }: { label: string; price?: number | null; hint?: string }) => (
   <div className="flex items-center justify-between">
     <div className="flex flex-col gap-1">
       <p className="text-caption text-text-tertiary">{label}</p>
@@ -172,10 +244,22 @@ const splitTitle = (v: OnlineVehicle) => {
   return { title, version: words.slice(cut).join(" ") };
 };
 
+/** Último dígito de la placa ("Placa terminada en 0"): sirve para planear el pico y placa. */
+const plateDigit = (plate?: string) => plate?.trim().match(/(\d)\D*$/)?.[1];
+
+/** "Cierra en" (en vivo) → Pujar ahora, primario; "Abre en" o sin horario → Ver vehículo. */
+const isLiveNow = (startAt: Date | null, endAt: Date | null, now: number) =>
+  !!endAt && endAt.getTime() > now && (!startAt || startAt.getTime() <= now);
+
 export const VehicleCard = ({ vehicle, hasGuarantee }: { vehicle: OnlineVehicle; hasGuarantee: boolean }) => {
+  const now = useNow();
   const { title, version } = splitTitle(vehicle);
   const d = vehicle.auction_details;
+  const startAt = parseDateTime(d?.start_date, d?.start_time);
+  const endAt = parseDateTime(d?.end_date, d?.end_time);
+  const live = isLiveNow(startAt, endAt, now);
   const href = routes.vehicleDetail(vehicle.vehicleId);
+  const digit = plateDigit(vehicle.licensePlate);
   const specs = [vehicle.mileage != null ? formatKm(vehicle.mileage) : null, vehicle.fuel_type]
     .filter(Boolean)
     .join(", ");
@@ -183,16 +267,23 @@ export const VehicleCard = ({ vehicle, hasGuarantee }: { vehicle: OnlineVehicle;
   return (
     <CardShell>
       <Media
-        image={vehicle.images?.[0]?.src ?? undefined}
+        images={(vehicle.images ?? []).map(i => i.src).filter(Boolean)}
         alt={title}
         favoriteId={`v${vehicle.vehicleId}`}
-        startAt={parseDateTime(d?.start_date, d?.start_time)}
-        endAt={parseDateTime(d?.end_date, d?.end_time)}
+        startAt={startAt}
+        endAt={endAt}
       />
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="flex flex-col gap-0.5">
           <h3 className="font-display text-2xl leading-6 text-text-primary">{title}</h3>
-          <p className="truncate text-sm text-text-secondary">{version || " "}</p>
+          <div className="flex min-h-[21.8px] min-w-0 items-center gap-1">
+            {version && <p className="truncate text-sm text-text-secondary">{version}</p>}
+            {digit && (
+              <Tag>
+                Placa terminada en <span className="font-semibold">{digit}</span>
+              </Tag>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-label-s text-text-secondary">
           {specs && (
@@ -208,12 +299,27 @@ export const VehicleCard = ({ vehicle, hasGuarantee }: { vehicle: OnlineVehicle;
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-start justify-between gap-1">
-          <Tag icon={gavelIcon} tone="teal">
-            {vehicle.category_name || "Subasta"}
-          </Tag>
-          {vehicle.auction_id ? <Tag>Evento: #{vehicle.auction_id}</Tag> : null}
-          {hasGuarantee && <Tag icon={checkIcon}>Depósito</Tag>}
+        <div className="grid grid-cols-3 gap-x-[9px] gap-y-[7.73px]">
+          <CategoryTag id={vehicle.category_id} name={vehicle.category_name} />
+          {vehicle.company ? (
+            <Tag>
+              <span className="truncate">{vehicle.company}</span>
+            </Tag>
+          ) : (
+            <span />
+          )}
+          {hasGuarantee ? (
+            <span className="justify-self-start">
+              <Tag icon={checkIcon}>Deposito</Tag>
+            </span>
+          ) : (
+            <span />
+          )}
+          {vehicle.auction_id ? (
+            <span className="col-span-3 justify-self-start">
+              <AuctionTag id={vehicle.auction_id} />
+            </span>
+          ) : null}
         </div>
         <div className="h-px w-full bg-border-light" />
         <PriceBlock
@@ -225,8 +331,13 @@ export const VehicleCard = ({ vehicle, hasGuarantee }: { vehicle: OnlineVehicle;
               : "Precio desde el que arranca la puja."
           }
         />
-        <ButtonLink variant="secondary" href={href} onClick={() => rememberRedirect(href)} className="mt-auto w-full">
-          Ver vehículo
+        <ButtonLink
+          variant={live ? "primary" : "secondary"}
+          href={href}
+          onClick={linkHandler(href)}
+          className={`mt-auto w-full ${live ? "!px-5 !py-3" : ""}`}
+        >
+          {live ? "Pujar ahora" : "Ver vehículo"}
         </ButtonLink>
       </div>
     </CardShell>
@@ -236,15 +347,19 @@ export const VehicleCard = ({ vehicle, hasGuarantee }: { vehicle: OnlineVehicle;
 /* ---------- Lote ---------- */
 
 export const LotCard = ({ lot }: { lot: PublicLot }) => {
+  const now = useNow();
   const href = routes.lotDetail(lot.lot_id);
+  const startAt = parseDateTime(lot.start_date, lot.start_time);
+  const endAt = parseDateTime(lot.end_date, lot.end_time);
+  const live = isLiveNow(startAt, endAt, now);
   return (
     <CardShell>
       <Media
-        image={lot.images?.[0]}
+        images={(lot.images ?? []).filter(Boolean)}
         alt={lot.lot_name}
         favoriteId={`l${lot.lot_id}`}
-        startAt={parseDateTime(lot.start_date, lot.start_time)}
-        endAt={parseDateTime(lot.end_date, lot.end_time)}
+        startAt={startAt}
+        endAt={endAt}
       />
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="flex flex-col gap-0.5">
@@ -255,11 +370,11 @@ export const LotCard = ({ lot }: { lot: PublicLot }) => {
           <img alt="" src={packageIcon} className="size-4 brightness-0 opacity-60" />
           {lot.vehicles_count} {lot.vehicles_count === 1 ? "vehículo" : "vehículos"}
         </span>
-        <div className="flex flex-wrap items-start gap-1.5">
-          <Tag icon={gavelIcon} tone="teal">
+        <div className="flex flex-wrap items-start gap-[7.73px]">
+          <Tag icon={gavelWhiteIcon} tone="black">
             Lote
           </Tag>
-          {lot.batch_auction_id ? <Tag>Evento: #{lot.batch_auction_id}</Tag> : null}
+          {lot.batch_auction_id ? <AuctionTag id={lot.batch_auction_id} /> : null}
         </div>
         <div className="h-px w-full bg-border-light" />
         <PriceBlock
@@ -271,8 +386,13 @@ export const LotCard = ({ lot }: { lot: PublicLot }) => {
               : undefined
           }
         />
-        <ButtonLink variant="secondary" href={href} onClick={() => rememberRedirect(href)} className="mt-auto w-full">
-          Ver lote
+        <ButtonLink
+          variant={live ? "primary" : "secondary"}
+          href={href}
+          onClick={linkHandler(href)}
+          className={`mt-auto w-full ${live ? "!px-5 !py-3" : ""}`}
+        >
+          {live ? "Pujar ahora" : "Ver lote"}
         </ButtonLink>
       </div>
     </CardShell>

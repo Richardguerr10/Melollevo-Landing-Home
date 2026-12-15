@@ -47,6 +47,9 @@
   }
   body {
     @apply bg-bg-light font-sans text-text-primary antialiased;
+    /* Las animaciones de entrada (Reveal left/right) desplazan bloques fuera de la
+       pantalla antes de aparecer: sin esto, en celular hay scroll horizontal. */
+    overflow-x: clip;
     font-variation-settings: "opsz" 14;
   }
   button {
@@ -273,4 +276,33 @@
   .digit-tick {
     animation: none;
   }
+}
+
+/* --- Carrusel de aliados (Partners): cinta continua -------------------------- */
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee-track {
+  animation: marquee 40s linear infinite;
+}
+.marquee:hover .marquee-track,
+.marquee:focus-within .marquee-track {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee {
+    overflow-x: auto;
+  }
+  .marquee-track {
+    animation: none;
+  }
+}
+/* Bordes suaves de la cinta de aliados */
+.marquee {
+  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
 }

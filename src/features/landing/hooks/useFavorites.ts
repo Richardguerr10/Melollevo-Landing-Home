@@ -1,135 +1,129 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { useSession } from "@/context/SessionContext";
-import { FavoritesService } from "@/services/favorites.service";
+import { fromPublicId as fromCode, toPublicId } from "@/lib/publicId";
+import { LandingService } from "@/services/landing.service";
+import type { FavoriteLot, LandingTarget } from "@/types/landing";
 
 /**
- * Favoritos ("Guarda tus favoritos para no perderlos").
+ * Favoritos (corazón de las tarjetas y "Seguir" del detalle), de vehículos y lotes.
+ * Los maneja el servicio Go (/api/landing/favorites y /api/landing/likes):
+ * - con sesión, quedan en la cuenta y se ven en cualquier dispositivo;
+ * - sin sesión, quedan asociados a este navegador (cookie mll_vid) y, al iniciar
+ *   sesión, el servicio los pasa a la cuenta.
  *
- * - Con sesión, los VEHÍCULOS se guardan en el backend (/favorites,
- *   tbl_user_favorites) y se ven en cualquier dispositivo.
- * - Sin sesión, o para los lotes (el backend solo guarda vehículos), quedan en
- *   este navegador. Al iniciar sesión, los vehículos guardados aquí se suben.
- *
- * Ids: "v{vehicleId}" para vehículos y "l{lotId}" para lotes.
+ * Ids: "v{vehicleId}" para vehículos y "l{lotId}" para lotes, del más reciente al
+ * más antiguo.
  */
-const KEY = "mll_landing_favorites";
+
+/** Favoritos que guardaba la versión anterior solo en el navegador: se suben una vez. */
+const LEGACY_KEY = "mll_landing_favorites";
+
 const listeners = new Set<() => void>();
-
-const readLocal = (): string[] => {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-};
-
-let local = readLocal();
-/** Vehículos favoritos del backend; null = sin sesión (modo local). */
-let server: Set<string> | null = null;
-let snapshot = "";
-
-const isVehicle = (id: string) => id.startsWith("v");
-const vehicleIdOf = (id: string) => Number(id.slice(1));
-
-const saveLocal = () => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(local));
-  } catch {
-    /* sin almacenamiento: queda solo en memoria */
-  }
-};
+let ids: string[] = [];
+let lots: FavoriteLot[] = [];
+let loaded = false;
+let snapshot = JSON.stringify({ ids, lots, loaded });
 
 const emit = () => {
-  const all = server ? [...server, ...local.filter(id => !isVehicle(id))] : local;
-  snapshot = JSON.stringify(all);
+  snapshot = JSON.stringify({ ids, lots, loaded });
   listeners.forEach(l => l());
 };
-emit();
 
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
 
-let syncedFor: boolean | null = null;
+const targetOf = (id: string): LandingTarget => (id.startsWith("l") ? "lot" : "vehicle");
+const numericOf = (id: string) => Number(id.slice(1));
+const idOf = (target: LandingTarget, numeric: number) => `${target === "lot" ? "l" : "v"}${numeric}`;
 
-/** Pasa a favoritos del backend al iniciar sesión (y sube los guardados sin sesión). */
-const syncWithSession = async (authenticated: boolean) => {
-  if (syncedFor === authenticated) return; // StrictMode / re-render: una sola vez por estado
-  syncedFor = authenticated;
-  if (!authenticated) {
-    server = null;
-    emit();
+const uploadLegacy = async () => {
+  let legacy: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? "[]");
+    legacy = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
     return;
   }
+  if (legacy.length === 0) return;
+  await Promise.all(
+    legacy.map(id => LandingService.like(targetOf(id), toPublicId(numericOf(id)), true).catch(() => undefined)),
+  );
   try {
-    const remote = new Set((await FavoritesService.ids()).map(id => `v${id}`));
-    const pending = local.filter(id => isVehicle(id) && !remote.has(id));
-    await Promise.all(
-      pending.map(id =>
-        FavoritesService.add(vehicleIdOf(id)).then(
-          () => remote.add(id),
-          () => undefined, // p. ej. vehículo de una subasta privada: se descarta
-        ),
-      ),
-    );
-    server = remote;
-    local = local.filter(id => !isVehicle(id));
-    saveLocal();
+    localStorage.removeItem(LEGACY_KEY);
   } catch {
-    server = null; // backend no disponible: se sigue en modo local
-    syncedFor = null;
+    /* sin almacenamiento */
   }
+};
+
+let loadedFor: boolean | null = null;
+
+/** Recarga desde el servicio (al montar y cuando cambia la sesión). */
+const load = async (authenticated: boolean, force = false) => {
+  if (!force && loadedFor === authenticated) return; // StrictMode / re-render: una vez por estado
+  loadedFor = authenticated;
+  try {
+    await uploadLegacy();
+    const res = await LandingService.favorites();
+    const fromServer = res.items.flatMap(item => {
+      const n = Number(fromCode(item.code));
+      return n > 0 ? [idOf(item.target, n)] : [];
+    });
+    ids = fromServer;
+    lots = res.lots;
+  } catch {
+    loadedFor = null; // se reintenta en el próximo montaje
+  }
+  loaded = true;
   emit();
 };
 
-/** Montar una vez (LandingPage): sigue la sesión para usar los favoritos del backend. */
+/** Montar en cada página que muestra favoritos: sigue la sesión. */
 export const useFavoritesSync = () => {
   const { isAuthenticated, loading } = useSession();
   useEffect(() => {
-    if (!loading) void syncWithSession(isAuthenticated);
+    if (!loading) void load(isAuthenticated);
   }, [isAuthenticated, loading]);
 };
 
 /**
- * Del backend vienen del más reciente al más antiguo; los locales se agregan al
- * final al marcarlos, así que se invierten para el mismo orden.
+ * Marca local sin ir al servidor: la usa "Seguir" del detalle, que ya llamó al
+ * servicio, para que el corazón de las tarjetas quede igual.
  */
-const favoriteVehicleIds = (ids: string[]) =>
-  (server ? ids : [...ids].reverse()).filter(isVehicle).map(vehicleIdOf);
+export const setFavoriteLocally = (id: string, liked: boolean) => {
+  const has = ids.includes(id);
+  if (liked === has) return;
+  ids = liked ? [id, ...ids] : ids.filter(x => x !== id);
+  if (!liked && id.startsWith("l")) lots = lots.filter(l => Number(fromCode(l.code)) !== numericOf(id));
+  emit();
+  // Las tarjetas de lotes nuevos las arma el servicio: se recargan.
+  if (liked && id.startsWith("l") && loadedFor !== null) void load(loadedFor, true);
+};
 
 export const useFavorites = () => {
-  const raw = useSyncExternalStore(subscribe, () => snapshot);
-  const ids: string[] = JSON.parse(raw);
+  const state = JSON.parse(useSyncExternalStore(subscribe, () => snapshot)) as {
+    ids: string[];
+    lots: FavoriteLot[];
+    loaded: boolean;
+  };
 
   const toggle = useCallback((id: string) => {
-    if (server && isVehicle(id)) {
-      // Optimista: se pinta ya y se revierte si el backend falla.
-      const remote = server;
-      const wasFavorite = remote.has(id);
-      if (wasFavorite) remote.delete(id);
-      else remote.add(id);
-      emit();
-      const request = wasFavorite ? FavoritesService.remove(vehicleIdOf(id)) : FavoritesService.add(vehicleIdOf(id));
-      request.catch(() => {
-        if (wasFavorite) remote.add(id);
-        else remote.delete(id);
-        emit();
-      });
-      return;
-    }
-    local = local.includes(id) ? local.filter(x => x !== id) : [...local, id];
-    saveLocal();
-    emit();
+    const liked = !ids.includes(id);
+    setFavoriteLocally(id, liked); // optimista
+    LandingService.like(targetOf(id), toPublicId(numericOf(id)), liked).catch(() => setFavoriteLocally(id, !liked));
   }, []);
 
   return {
-    isFavorite: (id: string) => ids.includes(id),
+    isFavorite: (id: string) => state.ids.includes(id),
     toggle,
     /** IDs de vehículos favoritos, del más reciente al más antiguo. */
-    vehicleIds: favoriteVehicleIds(ids),
-    count: ids.length,
+    vehicleIds: state.ids.filter(id => id.startsWith("v")).map(numericOf),
+    /** Tarjetas de los lotes favoritos que siguen públicos. */
+    lots: state.lots,
+    lotCount: state.ids.filter(id => id.startsWith("l")).length,
+    count: state.ids.length,
+    loaded: state.loaded,
   };
 };

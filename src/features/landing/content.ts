@@ -1,40 +1,36 @@
 /**
- * Textos de la landing tomados del diseño en Figma.
+ * Textos de la landing tomados del diseño en Figma (Landing v3.1 / Desktop, 112:4625).
  *
  * PENDIENTE NEGOCIO: los valores entre corchetes ([X]%, [N] días) vienen así del
- * diseño y las respuestas 2–5 de las preguntas frecuentes no están en Figma (se
- * redactaron con lo que dice el resto de la página). Validarlos antes de publicar.
+ * diseño anterior, y las respuestas marcadas abajo no están en Figma (se
+ * redactaron con lo que dice el resto de la página). Validarlas antes de publicar.
  */
+
+/** "Pujar en melollevo es así de fácil" (138:2620). */
 export const HOW_IT_WORKS_STEPS = [
   {
-    title: "Elige tu vehículo",
-    text: "Revisa fotos, peritaje y precio Datacarro sin crear cuenta. Guarda tus favoritos para no perderlos.",
+    title: "Entra",
+    text: "Crea tu cuenta con tu cédula y tu correo. La verificación te habilita para todas la subastas.",
   },
   {
-    title: "Regístrate y deja tu garantía",
-    text: "Crea tu cuenta con tu correo y paga la garantía por PSE. Si no ganas, te la devolvemos completa.",
+    title: "Elige",
+    text: "Activa tu participación desde cualquier lugar y dispositivo. Podrás pagar mediante PSE",
   },
   {
-    title: "Puja en vivo",
-    text: "Puja desde tu celular. Si alguien puja en el último minuto, el reloj se extiende para que nadie pierda por segundos.",
+    title: "Puja",
+    text: "Entra a la sala de subastas en la hora de apertura. Ves en tiempo real si vas ganando y cuánto tiempo queda.",
   },
   {
-    title: "Paga y llévatelo",
-    text: "Paga dentro del plazo y recoge tu vehículo en el patio. Te acompañamos en el traspaso.",
+    title: "Llévalo",
+    text: "Si ganas, pagas el saldo en el plazo de la subasta. Te acompañamos en el traspaso y la entrega.",
   },
 ];
 
-export const COSTS = [
-  { title: "Garantía", text: "Desde $2.000.000 según el vehículo. Se devuelve al 100% si no ganas." },
-  { title: "Comisión del comprador", text: "[X]% + IVA sobre el valor adjudicado." },
-  { title: "Plazo de pago", text: "[N] días hábiles después de ganar." },
-  { title: "Traspaso y entrega", text: "Te acompañamos en el trámite y coordinamos la entrega en patio." },
-];
-
+/** Preguntas frecuentes (138:2694). */
 export const FAQS = [
   {
-    q: "¿Quién puede participar?",
-    a: "Cualquier persona natural o empresa con cédula o NIT. Solo necesitas registrarte y dejar la garantía del vehículo que te interesa.",
+    q: "¿Necesito registrarme para ver los vehículos?",
+    a: "No. Puedes ver fotos, ficha técnica y precio base sin registrarte. Para descargar documentos, comentar y pujar necesitas una cuenta verificada.",
   },
   {
     q: "¿Cuánto es la garantía y cuándo me la devuelven?",
@@ -45,14 +41,25 @@ export const FAQS = [
     a: "Sí. Cada vehículo tiene fotos, peritaje y precio de referencia Datacarro que puedes revisar sin registrarte.",
   },
   {
-    q: "¿Qué pasa si gano la subasta?",
-    a: "Pagas dentro del plazo del evento y recoges tu vehículo en el patio. Te acompañamos en el traspaso.",
+    // PENDIENTE NEGOCIO: porcentaje y plazo ([X]%, [N] días) sin definir.
+    q: "¿Qué costos adicionales pago si gano?",
+    a: "La comisión del comprador: [X]% + IVA sobre el valor adjudicado. El pago se hace dentro de [N] días hábiles después de ganar.",
   },
   {
-    q: "¿Los vehículos tienen peritaje?",
-    a: "Sí. En el detalle de cada vehículo encuentras su peritaje para que pujes con toda la información.",
+    // PENDIENTE NEGOCIO: respuesta no incluida en el diseño.
+    q: "¿Cómo funciona el traspaso?",
+    a: "Pagas dentro del plazo de la subasta y te acompañamos en el trámite del traspaso. Coordinamos contigo la entrega del vehículo en el patio.",
+  },
+  {
+    // PENDIENTE NEGOCIO: respuesta no incluida en el diseño.
+    q: "¿Qué pasa si gano y no pago el saldo?",
+    a: "Las condiciones y penalidades por no pagar dependen de las bases de cada subasta. Consúltalas en los términos y condiciones o escríbenos por WhatsApp.",
+  },
+  {
+    // PENDIENTE NEGOCIO: respuesta no incluida en el diseño.
+    q: "¿Qué significa el precio base?",
+    a: "Es el valor desde el que arranca la puja de cada vehículo. Las ofertas se hacen a partir de ese valor.",
   },
 ];
 
-export const SUPPORT_HOURS =
-  "¿No encuentras tu respuesta? Escríbenos por WhatsApp al 321 246 8325, de lunes a viernes de 8:00 a. m. a 5:00 p. m. y sábados de 8:00 a. m. a 12:00 m.";
+export const FAQ_INTRO = "¿No encuentras tu respuesta? Nuestro equipo te responde por WhatsApp en horario hábil.";

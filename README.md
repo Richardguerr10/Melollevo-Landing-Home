@@ -48,14 +48,29 @@ Usa **los mismos endpoints que el home actual**; la tabla dice qué servicio del
 - **Catálogo paginado.** Se muestran los 4 primeros y "Cargar más" trae 8 (`skip`/`limit` del backend).
 - **Sin peticiones repetidas.** Los GET pasan por `cachedGet` (`src/lib/http.ts`): las llamadas iguales
   comparten la petición en curso y la respuesta dura unos segundos.
-- **Login, registro y detalle.** Viven en el front principal (`VITE_MAIN_APP_URL`). Los enlaces de detalle
-  usan el mismo código Sqids (`src/lib/publicId.ts`) y guardan `localStorage.redirectPath`.
+- **Login y registro.** Viven en el front principal (`VITE_MAIN_APP_URL`) y guardan `localStorage.redirectPath`.
+- **Detalle de vehículo y de lote.** Son vistas de la landing: `/home/vehicles/<código>` y `/home/lots/<código>`,
+  con el mismo código Sqids del front principal (`src/lib/publicId.ts`, `toPublicId` / `fromPublicId`).
+  Los datos vienen del servicio Go (`Melollevo_Go`) en `/api/landing/*` (mismo origen, con la cookie de sesión;
+  `VITE_LANDING_API_URL` para cambiarlo):
+
+  | Uso | Endpoint |
+  |---|---|
+  | Detalle | `GET /api/landing/vehicles/{código}`, `GET /api/landing/lots/{código}` |
+  | Vista (una por visitante y día) | `POST /api/landing/views` |
+  | "Seguir" | `POST /api/landing/likes` (+ `/favorites` del API de Python para vehículos con sesión) |
+  | Preguntas y comentarios | `GET`/`POST /api/landing/questions`, `POST /api/landing/questions/{id}/helpful` |
+
+  Las fotos y documentos llegan como rutas del API de Python y se completan con `VITE_API_URL`.
+  En desarrollo, Vite envía `/api/landing` a `VITE_CONTACT_API_TARGET` (igual que `/api/contact-messages`).
 
 ## Estructura
 
 ```
 src/
   config/env.ts            variables VITE_*
+  features/detail/         detalle de vehículo y de lote (galería, ficha, documentos, condiciones, preguntas)
+                           bidding/ = panel de puja (BidPanel)
   lib/                     http (axios + refresh), publicId, fechas, formato, enlaces, aliados
   services/                un archivo por módulo del backend + realtime (Centrifugo, carga diferida)
   types/api.ts             contratos del backend
@@ -101,4 +116,29 @@ docker build -t finanzautocdet/melollevo-landing:<tag> \
 - **Imagen.** nginx sin root en el puerto **8080**: sirve el SPA con caché larga para `/assets` y sin
   caché para el HTML.
 - **Rutas del backend.** `/api` y `/connection` deben llegar al backend por el balanceador o CloudFront,
-  igual que hoy con el front principal.
+  igual que hoy con el front principal; `/api/landing/*` y `/api/contact-messages` van al servicio Go.
+- **Rutas del SPA.** El nginx de la imagen ya responde `index.html` para cualquier `/home/*` (`try_files`).
+
+## Despliegue en S3 + CloudFront
+
+Las rutas de la app (`/home/auctions`, `/home/vehicles/<código>`, `/home/lots/<código>`…) no existen como
+objetos en el bucket: hay que servir `index.html` para ellas. `npm run build` deja `dist/` listo para subir a
+`s3://<bucket>/home/` (HTML sin caché; `assets/` con caché larga). Hay dos opciones:
+
+1. **CloudFront Function (recomendada).** `infra/cloudfront-spa-rewrite.js` (runtime `cloudfront-js-2.0`,
+   evento *viewer-request*) reescribe toda URI de `/home/*` sin extensión a `/home/index.html` y redirige
+   `/home` → `/home/`. Asóciala **solo** al comportamiento `/home*` de la distribución. La respuesta es 200
+   y funciona también con el bucket privado detrás de OAC.
+2. **Documento de error de S3 (alojamiento de sitio web estático).** El build genera `dist/404.html`, copia
+   de `index.html` (plugin `mll-spa-404` de `vite.config.ts`). Configura el bucket como sitio web con
+   documento de error `home/404.html`. La página carga bien, pero la respuesta lleva estado 404 (no ideal
+   para SEO ni para monitoreo) y exige el endpoint de sitio web del bucket (no funciona con OAC).
+
+> **No uses "páginas de error personalizadas" 403/404 → `/home/index.html` en toda la distribución** si la
+> misma distribución también sirve `/api`: CloudFront convertiría los 404/403 del API (p. ej. "vehículo no
+> encontrado" o "sin sesión") en `index.html` con estado 200, y la app recibiría HTML en lugar de JSON.
+
+> **Comportamiento `/api*` en CloudFront: política de caché `CachingDisabled`** (y política de petición
+> que reenvíe cookies, query y `Content-Type`). Las respuestas de `/api/landing/*` dependen de la sesión
+> (`liked_by_me`, enlaces de documentos, comentarios pendientes propios) y fijan la cookie `mll_vid`; con un
+> TTL mínimo mayor que 0, CloudFront serviría la respuesta de un usuario a otro.

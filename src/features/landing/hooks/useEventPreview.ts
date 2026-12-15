@@ -116,3 +116,29 @@ export const useEventPreview = (event: LandingEvent | undefined) => {
 
   return state && state.key === key ? state.preview : null;
 };
+
+/**
+ * Resúmenes de varios eventos a la vez (para ordenar "Todas nuestras subastas" por
+ * precio base). Comparte la caché con useEventPreview: no repite peticiones.
+ */
+export const useEventPreviews = (events: LandingEvent[]) => {
+  const [previews, setPreviews] = useState<ReadonlyMap<string, EventPreview>>(new Map());
+  const keys = events.map(e => e.key).join("|");
+
+  useEffect(() => {
+    let alive = true;
+    for (const event of events) {
+      if (!cache.has(event.key)) cache.set(event.key, loadPreview(event));
+      void cache.get(event.key)!.then(
+        preview => alive && setPreviews(prev => (prev.get(event.key) === preview ? prev : new Map(prev).set(event.key, preview))),
+      );
+    }
+    return () => {
+      alive = false;
+    };
+    // La lista se identifica por sus claves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys]);
+
+  return previews;
+};

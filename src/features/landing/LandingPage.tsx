@@ -3,21 +3,24 @@ import { useCallback, useRef, useState } from "react";
 import type { CatalogFilters, LandingEvent } from "./model";
 import { useFavoritesSync } from "./hooks/useFavorites";
 import { useActiveEvents } from "./hooks/useActiveEvents";
-import { Alerts } from "./sections/Alerts";
 import { Catalog } from "./sections/Catalog";
 import { EventStrip } from "./sections/EventStrip";
 import { EventsSection } from "./sections/EventsSection";
 import { Faq } from "./sections/Faq";
 import { Favorites } from "./sections/Favorites";
 import { Footer, WhatsappFab } from "./sections/Footer";
+import { Guarantee } from "./sections/Guarantee";
 import { Header } from "./sections/Header";
 import { Hero } from "./sections/Hero";
 import { HowItWorks } from "./sections/HowItWorks";
+import { Partners } from "./sections/Partners";
+import { SellCta } from "./sections/SellCta";
 
 /**
- * Landing v2.0 · reemplazo del MainAuctionPage del front principal.
- * Orden de secciones del frame 99:1934 de Figma, completado con "Cómo funciona"
- * (110:4328), FAQ (66:359) y Alertas (110:4089).
+ * Landing v3.1 · reemplazo del MainAuctionPage del front principal.
+ * Orden de secciones del frame "Landing v3.1 / Desktop" (112:4625) de Figma.
+ * "Mis favoritos" no está en el diseño: solo aparece si el usuario tiene favoritos
+ * (el ícono de corazón del Header enlaza a #favorites).
  */
 export const LandingPage = () => {
   const { events, loading } = useActiveEvents();
@@ -48,8 +51,10 @@ export const LandingPage = () => {
         <EventsSection events={events} loading={loading} onViewEvent={viewEvent} />
         <Favorites events={events} />
         <HowItWorks />
+        <Guarantee />
+        <Partners />
         <Faq />
-        <Alerts />
+        <SellCta />
       </main>
       <Footer />
       <WhatsappFab />

@@ -42,32 +42,88 @@ const getClient = (): Promise<Centrifuge> => {
   return clientPromise;
 };
 
+/**
+ * Canales con conteo de referencias: varios componentes de la misma página
+ * (eventos activos, panel de puja…) pueden pedir canales a la vez sin soltarse
+ * los del otro. Un canal se da de baja solo cuando nadie lo necesita.
+ */
+const refs = new Map<string, number>();
+
+const subscribe = (c: Centrifuge, channel: string) => {
+  if ((refs.get(channel) ?? 0) === 0 || subscriptions.has(channel)) return;
+  const sub = c.getSubscription(channel) ?? c.newSubscription(channel);
+  sub.on("publication", ctx => {
+    listeners.forEach(l => l(channel, ctx.data as RealtimeMessage));
+  });
+  sub.subscribe();
+  subscriptions.set(channel, sub);
+};
+
+const unsubscribe = (channel: string) => {
+  const sub = subscriptions.get(channel);
+  if (!sub) return;
+  sub.unsubscribe();
+  client?.removeSubscription(sub);
+  subscriptions.delete(channel);
+};
+
+const retain = (channels: Iterable<string>) => {
+  const added: string[] = [];
+  for (const channel of channels) {
+    refs.set(channel, (refs.get(channel) ?? 0) + 1);
+    added.push(channel);
+  }
+  if (added.length === 0) return;
+  // Si se suelta antes de que conecte el cliente, subscribe() ve refs = 0 y no hace nada.
+  void getClient().then(c => added.forEach(channel => subscribe(c, channel)));
+};
+
+const release = (channels: Iterable<string>) => {
+  for (const channel of channels) {
+    const n = (refs.get(channel) ?? 0) - 1;
+    if (n > 0) {
+      refs.set(channel, n);
+    } else {
+      refs.delete(channel);
+      unsubscribe(channel);
+    }
+  }
+};
+
+/** Canales del llamador "por defecto" de sync() (API anterior, p. ej. useActiveEvents). */
+let synced = new Set<string>();
+
 export const realtime = {
   enabled: USE_CENTRIFUGO,
 
-  /** Se suscribe a los canales pedidos y suelta los que ya no están en la lista. */
+  /**
+   * Pide los canales y devuelve la función que los suelta (una sola vez).
+   * Úsese en efectos: `useEffect(() => realtime.acquire(channels), [channels])`.
+   */
+  acquire(channels: string[]): () => void {
+    if (!USE_CENTRIFUGO) return () => {};
+    const mine = [...new Set(channels)];
+    retain(mine);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      release(mine);
+    };
+  },
+
+  /**
+   * Compatibilidad: un único conjunto de canales "por defecto" que reemplaza al
+   * anterior (sync([]) lo suelta). Comparte el conteo con acquire(), así que no
+   * da de baja canales que otro componente siga usando.
+   */
   sync(channels: string[]) {
     if (!USE_CENTRIFUGO) return;
-    const wanted = new Set(channels);
-    for (const [channel, sub] of subscriptions) {
-      if (!wanted.has(channel)) {
-        sub.unsubscribe();
-        client?.removeSubscription(sub);
-        subscriptions.delete(channel);
-      }
-    }
-    if (wanted.size === 0) return;
-    void getClient().then(c => {
-      for (const channel of wanted) {
-        if (subscriptions.has(channel)) continue;
-        const sub = c.getSubscription(channel) ?? c.newSubscription(channel);
-        sub.on("publication", ctx => {
-          listeners.forEach(l => l(channel, ctx.data as RealtimeMessage));
-        });
-        sub.subscribe();
-        subscriptions.set(channel, sub);
-      }
-    });
+    const next = new Set(channels);
+    // Primero se retienen los nuevos y luego se sueltan los viejos: los que siguen no se resuscriben.
+    retain([...next].filter(c => !synced.has(c)));
+    release([...synced].filter(c => !next.has(c)));
+    synced = next;
   },
 
   listen(listener: Listener) {
@@ -80,6 +136,8 @@ export const realtime = {
   disconnect() {
     subscriptions.forEach(sub => sub.unsubscribe());
     subscriptions.clear();
+    refs.clear();
+    synced = new Set();
     client?.disconnect();
     client = null;
     clientPromise = null;

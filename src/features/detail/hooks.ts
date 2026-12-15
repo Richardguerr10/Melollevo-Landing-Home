@@ -1,0 +1,152 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { setFavoriteLocally } from "@/features/landing/hooks/useFavorites";
+import { fromPublicId } from "@/lib/publicId";
+import { LandingApiError, LandingService } from "@/services/landing.service";
+import type { LandingTarget } from "@/types/landing";
+
+export type DetailState<T> =
+  | { status: "loading" }
+  | { status: "ready"; data: T }
+  | { status: "notfound" }
+  | { status: "error"; message: string };
+
+/**
+ * Carga el detalle del código de la ruta. Un código que no es Sqids canónico (ni
+ * un id numérico) es "no encontrado" sin ir al servidor. `retry` vuelve a pedirlo
+ * sin caché.
+ */
+/** Los ids de vehículos y lotes son `integer` de Postgres: un código que decodifica a más es "no encontrado". */
+const MAX_ID = 2_147_483_647;
+
+export const useDetail = <T,>(code: string, load: (code: string, options: { fresh?: boolean }) => Promise<T>) => {
+  const decoded = fromPublicId(code);
+  const id = decoded && decoded <= MAX_ID ? decoded : null;
+  const [attempt, setAttempt] = useState(0);
+  const key = `${code}#${attempt}`;
+  const [result, setResult] = useState<{ key: string; state: DetailState<T> } | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    load(code, { fresh: attempt > 0 }).then(
+      data => alive && setResult({ key, state: { status: "ready", data } }),
+      (error: unknown) => {
+        if (!alive) return;
+        const notFound = error instanceof LandingApiError && (error.status === 404 || error.code === "not_found");
+        setResult({
+          key,
+          state: notFound
+            ? { status: "notfound" }
+            : {
+                status: "error",
+                message: error instanceof Error ? error.message : "No pudimos cargar la información.",
+              },
+        });
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [id, code, attempt, key, load]);
+
+  const state: DetailState<T> = !id
+    ? { status: "notfound" }
+    : result?.key === key
+      ? result.state
+      : { status: "loading" };
+  const retry = useCallback(() => setAttempt(a => a + 1), []);
+  return { id: id ?? 0, state, retry };
+};
+
+/** Detalles montados ahora mismo: el doble montaje de StrictMode no cuenta dos vistas. */
+const trackedViews = new Set<string>();
+
+/**
+ * Registra una vista cada vez que se monta el detalle (también al volver con
+ * atrás/adelante); los errores se ignoran. La clave se libera tras el desmontaje,
+ * en una tarea aparte, para que el remontaje inmediato de StrictMode no la repita.
+ */
+export const useTrackView = (target: LandingTarget, code: string) => {
+  useEffect(() => {
+    const key = `${target}:${code}`;
+    if (trackedViews.has(key)) return;
+    trackedViews.add(key);
+    LandingService.trackView(target, code).catch(() => undefined);
+    return () => {
+      setTimeout(() => trackedViews.delete(key), 0);
+    };
+  }, [target, code]);
+};
+
+/**
+ * "Seguir" (♡): actualización optimista con POST /landing/likes (servicio Go), que es
+ * también el favorito: el corazón de las tarjetas y "Mis favoritos" quedan igual.
+ */
+export const useFollow = (
+  target: LandingTarget,
+  code: string,
+  numericId: number,
+  initial: { liked: boolean; likes: number },
+) => {
+  const [state, setState] = useState(initial);
+  const seq = useRef(0);
+  const favoriteId = `${target === "lot" ? "l" : "v"}${numericId}`;
+
+  const toggle = useCallback(() => {
+    const previous = state;
+    const liked = !previous.liked;
+    setState({ liked, likes: Math.max(0, previous.likes + (liked ? 1 : -1)) });
+
+    if (numericId > 0) setFavoriteLocally(favoriteId, liked); // el corazón de las tarjetas, igual
+
+    const mine = ++seq.current;
+    LandingService.like(target, code, liked).then(
+      result => mine === seq.current && setState({ liked: result.liked, likes: result.likes }),
+      () => {
+        if (mine !== seq.current) return;
+        setState(previous);
+        if (numericId > 0) setFavoriteLocally(favoriteId, previous.liked);
+      },
+    );
+  }, [state, target, code, numericId, favoriteId]);
+
+  return { ...state, toggle };
+};
+
+/** Compartir: Web Share API si existe; si no, copia el enlace y avisa "Enlace copiado". */
+export const useShare = (title: string) => {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const share = useCallback(async () => {
+    const url = window.location.href;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch (error) {
+        // El usuario cerró el diálogo: no se copia nada.
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      window.prompt("Copia el enlace:", url);
+      return;
+    }
+    setCopied(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 2200);
+  }, [title]);
+
+  return { share, copied };
+};
