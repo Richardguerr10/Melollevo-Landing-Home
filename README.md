@@ -85,7 +85,6 @@ src/
       hooks/                useActiveEvents, useEventPreview, useCatalog, useBanners
       sections/             Hero, EventStrip, Catalog, EventsSection, Favorites ("Mis favoritos"),
                             HowItWorks, Guarantee, Partners, SellCta, Faq
-      components/           categoryColors
     auctions/               listado de subastas ("/auctions"): AuctionsPage, filters,
                             hooks/useVehicleListing, components/ (filtros, banner, alertas)
     detail/                 detalle de vehículo y de lote ("/vehicles/<código>", "/lots/<código>")
@@ -103,7 +102,8 @@ src/
   shared/
     ui/                     Button, Logo, Carousel, FilterDropdown, LineIcon, Reveal, PartnerLogo, LegalDocLink
     hooks/                  useNow (reloj compartido), useDocumentTitle, useDragScroll
-    lib/                    router, http (axios + refresh), publicId, fechas, formato, enlaces, aliados, video
+    lib/                    router, http (axios + refresh), publicId, fechas, formato, enlaces, aliados, video,
+                            categoryColors (color por categoría de subasta en las cuentas regresivas)
     api/                    servicios de más de un módulo: auctions, auth, landing (Go), legalDocs,
                             realtime (Centrifugo, carga diferida); types/ = contratos del backend
     session/                SessionContext (usuario de la sesión)
@@ -134,6 +134,75 @@ contact → help → layout
 Por eso la sección "Mis favoritos" vive en `home/sections` (usa tarjetas de `catalog` y `detail`), y
 las tarjetas, el Header y el Footer están en `catalog` y `layout`: así `favorites` queda abajo y lo
 pueden usar todos sin ciclos.
+
+### Cómo se arma la aplicación
+
+1. `main.tsx` carga `shared/styles/index.css` y monta `<App />`.
+2. `app/App.tsx` envuelve todo en `SessionProvider` (usuario de la sesión, `shared/session`) y
+   elige la vista con una tabla `Page → componente`. Las páginas que muestran favoritos (home y
+   detalle) llaman a `useFavoritesSync()` para cargarlos desde Go:
+
+   ```tsx
+   const VIEWS: Record<Page, () => React.ReactNode> = {
+     home: LandingPage, auctions: AuctionsPage, contact: ContactPage,
+     faq: FaqPage, vehicle: VehicleDetailPage, lot: LotDetailPage,
+   };
+   const View = VIEWS[usePage()];
+   ```
+
+3. `shared/lib/router.ts` es un enrutador propio, sin react-router, porque la landing es una sola
+   página servida desde S3 bajo `/home/`:
+   - `usePage()` / `useRouteCode()` leen `location` con `useSyncExternalStore`.
+   - `navigate(url)` usa `history.pushState` y avisa a los suscriptores.
+   - `pageUrl()` / `detailUrl()` construyen las URLs y `linkHandler()` evita recargar al hacer clic.
+   - Vive en `shared` porque casi todos los módulos generan enlaces.
+
+### Flujo de datos dentro de un módulo
+
+```
+backend (Python /api/*  ·  Go /api/landing/*)
+      │  axios (shared/lib/http.ts: cookies, refresh del token, errores)
+      ▼
+servicio   modules/<m>/api/*.service.ts  o  shared/api/*.service.ts   → solo HTTP y tipos
+      ▼
+hook       modules/<m>/hooks/use*.ts                                   → estado, carga, reintentos
+      ▼
+componente modules/<m>/components|sections/*.tsx                       → solo pinta
+```
+
+- **Python** (`/api/vehicles/online`, `/api/batch-auctions/...`, auth, pujas): catálogo, sesión y pujas.
+- **Go** (`/api/landing/*`, `/api/contact-messages`, en `shared/api/landing.service.ts` y
+  `contact/api/contact.service.ts`): ficha del detalle, vistas, favoritos, preguntas con chatbot y
+  contacto.
+- **Tiempo real**: `shared/api/realtime.ts` (Centrifugo) con canales con conteo de referencias
+  (`acquire`), para que dos componentes compartan un canal sin cerrárselo uno al otro.
+- **Estado compartido sin librerías**: un módulo con estado global (por ejemplo
+  `favorites/hooks/useFavorites.ts`) guarda un store en el módulo y lo expone con
+  `useSyncExternalStore`. Así el corazón de una tarjeta y el "Seguir" del detalle se enteran
+  del mismo cambio.
+
+### Cómo agregar un módulo (paso a paso)
+
+Ejemplo: `alerts` ("avísame cuando abra").
+
+1. Crear `src/modules/alerts/` con `components/`, `hooks/`, y `api/alerts.service.ts` si solo
+   este módulo llama a ese endpoint. Si otro módulo también lo usará, va en `shared/api/`.
+2. Crear `src/modules/alerts/index.ts` y exportar solo lo que usan otros: la página o el componente
+   público y, si aplica, un hook.
+3. Si es una vista nueva: agregar el `Page` y su URL en `shared/lib/router.ts`, y el componente en
+   `VIEWS` de `app/App.tsx`.
+4. Para usar otro módulo, importar siempre su índice: `import { useFavorites } from "@/modules/favorites"`.
+   Si eso cierra un ciclo, la pieza compartida baja a un módulo inferior o a `shared/`.
+5. `npm run lint`, que incluye `check:boundaries`, `npx tsc -b` y `npm run build`.
+
+`scripts/check-boundaries.mjs` (sin dependencias) recorre `src/`, resuelve cada import (`@/…` y
+relativos) y falla si:
+- `shared/` importa un módulo;
+- un módulo entra por una ruta interna de otro;
+- un módulo importa `app/`;
+- hay un ciclo entre módulos.
+
+Al final imprime el grafo de dependencias.
 
 ## Pendientes conocidos (dependen de negocio o del backend)
 
