@@ -290,6 +290,7 @@ export const BidPanel = ({
       <CountdownHeader
         auctionId={auction.id}
         phase={phase}
+        categoryId={auction.category_id}
         startsAt={model.startsAt}
         endsAt={model.endsAt}
         extendedAt={model.extension?.at}

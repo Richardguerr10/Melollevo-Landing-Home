@@ -1,3 +1,4 @@
+import { categoryColor, LOTS_CATEGORY } from "@/shared/lib/categoryColors";
 import { useMemo, useState } from "react";
 
 import carChip from "@/assets/icons/icon-car-chip.svg";
@@ -167,10 +168,10 @@ const EventCard = ({ event, onViewEvent }: { event: LandingEvent; onViewEvent: (
         )}
       </div>
 
-      {/* Franja de estado: roja si está abierta ("Cierra en"), turquesa si está programada ("Abre en") */}
+      {/* Franja "Abre en" / "Cierra en" con el color de la categoría del evento (como el front principal) */}
       <div
         className={`flex h-[42px] items-center justify-center gap-2 text-sm leading-[18px] text-white ${
-          event.isLive ? "bg-brand-red" : "bg-info-teal"
+          categoryColor(event.kind === "lots" ? LOTS_CATEGORY : event.categoryId).solid
         }`}
       >
         <img alt="" src={clockTeal} className="size-4 brightness-0 invert" />

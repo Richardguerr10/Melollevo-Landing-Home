@@ -1,3 +1,4 @@
+import { LOTS_CATEGORY } from "@/shared/lib/categoryColors";
 import type { ReactNode } from "react";
 
 import gavelWhiteIcon from "@/assets/icons/icon-gavel-white.svg";
@@ -37,6 +38,7 @@ const RelatedVehicleCard = ({ vehicle, auction }: { vehicle: RelatedVehicle; auc
         images={vehicle.photo ? [vehicle.photo] : []}
         alt={vehicle.title}
         favoriteId={`v${fromPublicId(vehicle.code) ?? vehicle.code}`}
+        categoryId={auction.category_id}
         startAt={startAt}
         endAt={endAt}
       />
@@ -92,6 +94,7 @@ export const RelatedLotCard = ({ lot, auction }: { lot: RelatedLot; auction: Auc
         images={lot.photo ? [lot.photo] : []}
         alt={lot.name}
         favoriteId={`l${fromPublicId(lot.code) ?? lot.code}`}
+        categoryId={auction.category_id ?? LOTS_CATEGORY}
         startAt={startAt}
         endAt={endAt}
       />

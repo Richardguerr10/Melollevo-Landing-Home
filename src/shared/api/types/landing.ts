@@ -19,6 +19,8 @@ export interface AuctionInfo {
   start: string;
   end: string;
   has_guarantee: boolean;
+  /** Categoría (tbl_categories): 1 Vehículos, 2 Litigios, 3 Lotes, 4 Solvencia. Da el color. */
+  category_id?: number;
   guarantee_amount?: number | null;
   bid_increment: number;
   policy_url?: string | null;

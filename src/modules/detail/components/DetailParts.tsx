@@ -1,3 +1,4 @@
+import { categoryColor } from "@/shared/lib/categoryColors";
 import { type ReactNode, useEffect } from "react";
 
 import { Button, ButtonLink } from "@/shared/ui/Button";
@@ -97,7 +98,7 @@ export const Chip = ({ children, className = "bg-surface-light-2 text-text-secon
   </span>
 );
 
-/** "Abre en 1d 12h 26m 32s" (teal), "Cierra en …" (rojo) o "Subasta finalizada" (gris), en vivo. */
+/** "Abre en 1d 12h 26m 32s" / "Cierra en …" con el color de la categoría, o "Subasta finalizada" (gris). */
 export const StatusChip = ({ auction }: { auction: AuctionInfo }) => {
   const now = useNow();
   const clock = auctionClock(auction, now);
@@ -106,7 +107,7 @@ export const StatusChip = ({ auction }: { auction: AuctionInfo }) => {
   }
   const opens = clock.phase === "opens";
   return (
-    <Chip className={opens ? "bg-info-teal text-info-teal-ink" : "bg-[#ea5454] text-white"}>
+    <Chip className={`${categoryColor(auction.category_id).solid} text-white`}>
       <LineIcon name="clock" size={14} strokeWidth={2.2} />
       <span role="timer" aria-live="off" className="tabular-nums">
         {opens ? "Abre en" : "Cierra en"} {clock.label}

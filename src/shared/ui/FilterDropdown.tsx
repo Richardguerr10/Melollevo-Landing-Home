@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import caretDown from "@/assets/icons/icon-caret-down.svg";
 
@@ -48,13 +49,15 @@ export const FilterDropdown = ({
 }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const selected = options.find(o => o.value === value);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !sheetRef.current?.contains(t)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", onDoc);
@@ -69,6 +72,7 @@ export const FilterDropdown = ({
     onChange(v);
     setOpen(false);
   };
+  const listProps = { id: listId, label, allLabel, options, value, selected: !!selected, pick };
 
   return (
     <div ref={ref} className="relative shrink-0">
@@ -89,43 +93,91 @@ export const FilterDropdown = ({
         />
       </button>
       {open && (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label={label}
-          className="absolute left-0 top-[calc(100%+6px)] z-30 max-h-72 min-w-[220px] overflow-auto rounded-xl border border-border-light bg-surface-light p-1.5 shadow-lg"
-        >
-          <li>
-            <button
-              type="button"
-              role="option"
-              aria-selected={!selected}
-              onClick={() => pick(undefined)}
-              className="w-full rounded-lg px-3 py-2 text-left text-label-s text-text-secondary hover:bg-bg-light"
-            >
-              {allLabel}
-            </button>
-          </li>
-          {options.map(o => (
-            <li key={o.value}>
+        <>
+          {/* Escritorio: lista bajo la píldora. */}
+          <div className="absolute left-0 top-[calc(100%+6px)] z-30 hidden md:block">
+            <Options {...listProps} className="max-h-72 min-w-[220px] rounded-xl border border-border-light shadow-lg" />
+          </div>
+          {/* Celular: hoja inferior en body. En la fila con scroll horizontal la lista
+              quedaba recortada (overflow-x-auto) y no se veía. */}
+          {createPortal(
+            <div ref={sheetRef} className="fixed inset-0 z-[100] md:hidden">
               <button
                 type="button"
-                role="option"
-                aria-selected={o.value === value}
-                onClick={() => pick(o.value)}
-                className={`w-full rounded-lg px-3 py-2 text-left text-label-s hover:bg-bg-light ${
-                  o.value === value ? "font-semibold text-text-primary" : "text-text-primary"
-                }`}
-              >
-                {o.label}
-              </button>
-            </li>
-          ))}
-          {options.length === 0 && (
-            <li className="px-3 py-2 text-caption text-text-tertiary">Sin opciones disponibles</li>
+                aria-label="Cerrar"
+                tabIndex={-1}
+                onClick={() => setOpen(false)}
+                className="absolute inset-0 bg-black/40"
+              />
+              <div className="absolute inset-x-0 bottom-0 flex max-h-[75vh] flex-col rounded-t-2xl bg-surface-light pb-[env(safe-area-inset-bottom)] shadow-lg">
+                <div className="flex items-center justify-between border-b border-border-light px-5 py-4">
+                  <p className="text-[17px] font-bold text-text-primary">{label}</p>
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    className="rounded-lg px-2 py-1 text-label-s text-text-secondary hover:bg-bg-light"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+                <Options {...listProps} id={undefined} className="overflow-auto px-3 py-2" />
+              </div>
+            </div>,
+            document.body,
           )}
-        </ul>
+        </>
       )}
     </div>
   );
 };
+
+/** Opciones del filtro ("Todos" + cada opción): la misma lista en escritorio y celular. */
+const Options = ({
+  id,
+  label,
+  allLabel,
+  options,
+  value,
+  selected,
+  pick,
+  className,
+}: {
+  id?: string;
+  label: string;
+  allLabel: string;
+  options: FilterOption[];
+  value?: string;
+  selected: boolean;
+  pick: (v: string | undefined) => void;
+  className: string;
+}) => (
+  <ul id={id} role="listbox" aria-label={label} className={`bg-surface-light p-1.5 ${className}`}>
+    <li>
+      <button
+        type="button"
+        role="option"
+        aria-selected={!selected}
+        onClick={() => pick(undefined)}
+        className="w-full rounded-lg px-3 py-2.5 text-left text-label-s text-text-secondary hover:bg-bg-light md:py-2"
+      >
+        {allLabel}
+      </button>
+    </li>
+    {options.map(o => (
+      <li key={o.value}>
+        <button
+          type="button"
+          role="option"
+          aria-selected={o.value === value}
+          onClick={() => pick(o.value)}
+          className={`w-full rounded-lg px-3 py-2.5 text-left text-label-s hover:bg-bg-light md:py-2 ${
+            o.value === value ? "bg-bg-light font-semibold text-text-primary" : "text-text-primary"
+          }`}
+        >
+          {o.label}
+        </button>
+      </li>
+    ))}
+    {options.length === 0 && <li className="px-3 py-2 text-caption text-text-tertiary">Sin opciones disponibles</li>}
+  </ul>
+);

@@ -1,3 +1,4 @@
+import { categoryColor, LOTS_CATEGORY } from "@/shared/lib/categoryColors";
 import { useState } from "react";
 
 import caretLeftWhite from "@/assets/icons/icon-caret-left-white.svg";
@@ -27,7 +28,15 @@ export const CardShell = ({ children }: { children: React.ReactNode }) => (
 );
 
 /** Cuenta regresiva sobre la foto: "Abre en" (programado) o "Cierra en" (en vivo). */
-const MediaCountdown = ({ startAt, endAt }: { startAt: Date | null; endAt: Date | null }) => {
+const MediaCountdown = ({
+  startAt,
+  endAt,
+  categoryId,
+}: {
+  startAt: Date | null;
+  endAt: Date | null;
+  categoryId: number | null | undefined;
+}) => {
   const now = useNow();
   const opens = startAt && startAt.getTime() > now;
   const target = opens ? startAt : endAt;
@@ -47,7 +56,7 @@ const MediaCountdown = ({ startAt, endAt }: { startAt: Date | null; endAt: Date 
           <div
             key={label}
             className={`flex h-[42px] w-[45px] flex-col items-center justify-center rounded-[5px] border text-center text-white backdrop-blur-[2px] ${
-              opens ? "border-[#616161] bg-[#1e1e1eb3]" : "border-[#ea5454] bg-[#ac5151b3]"
+              categoryColor(categoryId).glass
             }`}
           >
             <span className="-mb-1 text-[15px] font-semibold leading-5 tabular-nums">{pad2(value)}</span>
@@ -65,12 +74,15 @@ export const Media = ({
   favoriteId,
   startAt,
   endAt,
+  categoryId,
 }: {
   images: string[];
   alt: string;
   favoriteId: string;
   startAt: Date | null;
   endAt: Date | null;
+  /** Categoría de la subasta: color de la cuenta regresiva ("Abre en" / "Cierra en"). */
+  categoryId?: number | null;
 }) => {
   const { isFavorite, toggle } = useFavorites();
   const fav = isFavorite(favoriteId);
@@ -133,7 +145,7 @@ export const Media = ({
           className={`size-[18px] ${fav ? "brightness-0 invert motion-safe:animate-heart-pop" : ""}`}
         />
       </button>
-      <MediaCountdown startAt={startAt} endAt={endAt} />
+      <MediaCountdown startAt={startAt} endAt={endAt} categoryId={categoryId} />
     </div>
   );
 };
@@ -149,7 +161,7 @@ const TAG_TONES: Record<TagTone, string> = {
 
 /**
  * Etiqueta de la categoría de la subasta (v3.1): Subasta (teal), Litigio (rojo) y
- * Lote (negro). Los ids son los de tbl_categories (ver categoryColors.ts).
+ * Lote (negro). Los ids son los de tbl_categories (ver shared/lib/categoryColors.ts).
  */
 const CATEGORY_TAGS: Record<number, { label: string; tone: TagTone }> = {
   1: { label: "Subasta", tone: "teal" },
@@ -270,6 +282,7 @@ export const VehicleCard = ({ vehicle, hasGuarantee }: { vehicle: OnlineVehicle;
         images={(vehicle.images ?? []).map(i => i.src).filter(Boolean)}
         alt={title}
         favoriteId={`v${vehicle.vehicleId}`}
+        categoryId={vehicle.category_id}
         startAt={startAt}
         endAt={endAt}
       />
@@ -358,6 +371,7 @@ export const LotCard = ({ lot }: { lot: PublicLot }) => {
         images={(lot.images ?? []).filter(Boolean)}
         alt={lot.lot_name}
         favoriteId={`l${lot.lot_id}`}
+        categoryId={LOTS_CATEGORY}
         startAt={startAt}
         endAt={endAt}
       />

@@ -44,6 +44,9 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    /* También en html: en Chrome móvil el clip de body no alcanza y la página se
+       podía arrastrar de lado (Reveal "right" de la sección de preguntas). */
+    overflow-x: clip;
   }
   body {
     @apply bg-bg-light font-sans text-text-primary antialiased;

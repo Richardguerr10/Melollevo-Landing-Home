@@ -1,3 +1,4 @@
+import { categoryColor } from "@/shared/lib/categoryColors";
 import { useNow } from "@/shared/hooks/useNow";
 
 import { countdown, formatShortDate, pad2 } from "./format";
@@ -11,16 +12,18 @@ import type { BiddingModel } from "./useBidding";
 interface Props {
   auctionId: number;
   phase: BiddingModel["phase"];
+  /** Categoría de la subasta: color del chip "programada" / "en curso". */
+  categoryId?: number;
   startsAt: Date | null;
   endsAt: Date | null;
   /** Marca de la última extensión: resalta el horario de cierre. */
   extendedAt?: number | null;
 }
 
-const Chip = ({ phase }: { phase: Props["phase"] }) => {
+const Chip = ({ phase, categoryId }: { phase: Props["phase"]; categoryId?: number }) => {
   if (phase === "scheduled") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-info-teal px-2.5 py-1 text-[12px] font-semibold text-info-teal-ink">
+      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold text-white ${categoryColor(categoryId).solid}`}>
         <CalendarIcon size={14} />
         Subasta programada
       </span>
@@ -34,7 +37,7 @@ const Chip = ({ phase }: { phase: Props["phase"] }) => {
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-red px-2.5 py-1 text-[12px] font-semibold text-surface-light">
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold text-surface-light ${categoryColor(categoryId).solid}`}>
       <span className="relative flex size-2" aria-hidden="true">
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-surface-light opacity-70 motion-reduce:animate-none" />
         <span className="relative inline-flex size-2 rounded-full bg-surface-light" />
@@ -51,7 +54,7 @@ const Box = ({ value, label }: { value: string; label: string }) => (
   </div>
 );
 
-export const CountdownHeader = ({ auctionId, phase, startsAt, endsAt, extendedAt }: Props) => {
+export const CountdownHeader = ({ auctionId, phase, categoryId, startsAt, endsAt, extendedAt }: Props) => {
   const now = useNow();
   const target = phase === "scheduled" ? startsAt : endsAt;
   const c = countdown(target, now);
@@ -69,7 +72,7 @@ export const CountdownHeader = ({ auctionId, phase, startsAt, endsAt, extendedAt
   return (
     <div className="rounded-t-2xl bg-bg-dark px-5 pt-5 pb-4 text-text-on-dark">
       <div className="flex items-center justify-between gap-3">
-        <Chip phase={phase} />
+        <Chip phase={phase} categoryId={categoryId} />
         <span className="font-display text-[18px] leading-5 tracking-[0.5px] text-text-on-dark-muted uppercase">
           Subasta: <span className="text-text-on-dark">#{auctionId}</span>
         </span>
