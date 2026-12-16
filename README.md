@@ -19,7 +19,7 @@ local de Melollevo en `http://localhost:93`). Así, las cookies de sesión son d
 
 ```bash
 npm run build     # tsc + vite build → dist/
-npm run lint      # oxlint
+npm run lint      # check:boundaries + oxlint
 ```
 
 ## Conexión con el backend
@@ -46,11 +46,11 @@ Usa **los mismos endpoints que el home actual**; la tabla dice qué servicio del
   llega `auction_extended`, y recarga los eventos con `auction_ended` y `batch_auction_ended`.
   Además, los eventos se vuelven a consultar cuando un contador llega a cero.
 - **Catálogo paginado.** Se muestran los 4 primeros y "Cargar más" trae 8 (`skip`/`limit` del backend).
-- **Sin peticiones repetidas.** Los GET pasan por `cachedGet` (`src/lib/http.ts`): las llamadas iguales
+- **Sin peticiones repetidas.** Los GET pasan por `cachedGet` (`src/shared/lib/http.ts`): las llamadas iguales
   comparten la petición en curso y la respuesta dura unos segundos.
 - **Login y registro.** Viven en el front principal (`VITE_MAIN_APP_URL`) y guardan `localStorage.redirectPath`.
 - **Detalle de vehículo y de lote.** Son vistas de la landing: `/home/vehicles/<código>` y `/home/lots/<código>`,
-  con el mismo código Sqids del front principal (`src/lib/publicId.ts`, `toPublicId` / `fromPublicId`).
+  con el mismo código Sqids del front principal (`src/shared/lib/publicId.ts`, `toPublicId` / `fromPublicId`).
   Los datos vienen del servicio Go (`Melollevo_Go`) en `/api/landing/*` (mismo origen, con la cookie de sesión;
   `VITE_LANDING_API_URL` para cambiarlo):
 
@@ -64,28 +64,76 @@ Usa **los mismos endpoints que el home actual**; la tabla dice qué servicio del
   Las fotos y documentos llegan como rutas del API de Python y se completan con `VITE_API_URL`.
   En desarrollo, Vite envía `/api/landing` a `VITE_CONTACT_API_TARGET` (igual que `/api/contact-messages`).
 
-## Estructura
+## Arquitectura
+
+Monolito de front organizado **por módulos (feature-based)**: cada vista o funcionalidad vive en su
+carpeta de `src/modules/` con lo que solo ella usa; lo genérico o lo que usan dos o más módulos va en
+`src/shared/`; `src/app/` compone la aplicación.
 
 ```
 src/
-  config/env.ts            variables VITE_*
-  features/detail/         detalle de vehículo y de lote (galería, ficha, documentos, condiciones, preguntas)
-                           bidding/ = panel de puja (BidPanel)
-  lib/                     http (axios + refresh), publicId, fechas, formato, enlaces, aliados
-  services/                un archivo por módulo del backend + realtime (Centrifugo, carga diferida)
-  types/api.ts             contratos del backend
-  context/SessionContext   usuario de la sesión
-  hooks/useNow             reloj compartido (un solo setInterval para todos los contadores)
-  components/ui/           Button, Logo, Carousel, FilterDropdown (componentes del diseño)
-  features/landing/
-    LandingPage.tsx        orquesta secciones y filtros del catálogo
-    model.ts               evento unificado (vehículos / lotes), filtros
-    content.ts             textos fijos (pasos, costos, FAQ)
-    hooks/                 useActiveEvents, useEventPreview, useCatalog, useBanners, useFavorites
-    sections/              Header, Hero, EventStrip, Catalog, EventsSection, HowItWorks, Faq, Alerts, Footer
-    components/            tarjetas de vehículo y de lote
-  assets/                  íconos, logo, aliados e imagen de portada exportados de Figma
+  main.tsx                  punto de entrada (estilos globales + <App />)
+  app/
+    App.tsx                 SessionProvider + elige la vista según la ruta
+  modules/
+    home/                   la landing ("/")
+      index.ts              LandingPage, useActiveEvents
+      LandingPage.tsx       orquesta secciones y filtros del catálogo
+      model.ts              evento unificado (vehículos / lotes), filtros
+      content.ts            textos fijos (pasos, costos, FAQ)
+      api/                  banners.service, batchAuctions.service
+      hooks/                useActiveEvents, useEventPreview, useCatalog, useBanners
+      sections/             Hero, EventStrip, Catalog, EventsSection, Favorites ("Mis favoritos"),
+                            HowItWorks, Guarantee, Partners, SellCta, Faq
+      components/           categoryColors
+    auctions/               listado de subastas ("/auctions"): AuctionsPage, filters,
+                            hooks/useVehicleListing, components/ (filtros, banner, alertas)
+    detail/                 detalle de vehículo y de lote ("/vehicles/<código>", "/lots/<código>")
+      index.ts              VehicleDetailPage, LotDetailPage, RelatedLotCard
+      detail.ts, hooks.ts   reloj de la subasta, ficha, vistas, "Seguir", compartir
+      components/           galería, ficha, documentos, condiciones, preguntas, relacionados
+      bidding/              panel de puja (BidPanel, useBidding), api/bidding.service, types.ts
+    favorites/              estado de favoritos (useFavorites, useFavoritesSync, setLiked,
+                            onLikeResult) y useFavoriteVehicles
+    catalog/                tarjetas de vehículo y de lote (CatalogCards) del home, el listado y el detalle
+    layout/                 Header, Footer y WhatsappFab de todas las vistas
+    contact/                Contáctanos ("/contact"): ContactPage, components/ContactForm,
+                            validation, api/contact.service
+    help/                   Preguntas frecuentes ("/faq"): FaqPage, components/FaqAccordion, faqs, search
+  shared/
+    ui/                     Button, Logo, Carousel, FilterDropdown, LineIcon, Reveal, PartnerLogo, LegalDocLink
+    hooks/                  useNow (reloj compartido), useDocumentTitle, useDragScroll
+    lib/                    router, http (axios + refresh), publicId, fechas, formato, enlaces, aliados, video
+    api/                    servicios de más de un módulo: auctions, auth, landing (Go), legalDocs,
+                            realtime (Centrifugo, carga diferida); types/ = contratos del backend
+    session/                SessionContext (usuario de la sesión)
+    config/env.ts           variables VITE_*
+    styles/index.css        Tailwind y tokens del diseño
+  assets/                   íconos, logo, aliados e imágenes exportados de Figma
 ```
+
+Cada módulo expone su API pública en `index.ts` (solo lo que usan otros módulos o `app/`) y adentro
+se organiza según lo necesite: `components/`, `hooks/`, `api/` (servicios que solo usa ese módulo),
+`model.ts` / `types.ts` (tipos que solo usa ese módulo). Un servicio o tipo que usan dos o más
+módulos va en `shared/api/`.
+
+**Reglas** (las revisa `npm run check:boundaries`, que también corre al inicio de `npm run lint`):
+
+1. `shared/` nunca importa de `modules/` ni de `app/`.
+2. Un módulo importa otro módulo solo por su `index.ts` (`@/modules/favorites`), nunca por rutas
+   internas. Ningún módulo importa de `app/` y no hay ciclos entre módulos.
+3. `app/` conecta los módulos (rutas, providers) y puede importar sus `index.ts`.
+
+Dependencias entre módulos (de arriba hacia abajo, sin ciclos):
+
+```
+auctions → home → detail → catalog, layout → favorites → shared
+contact → help → layout
+```
+
+Por eso la sección "Mis favoritos" vive en `home/sections` (usa tarjetas de `catalog` y `detail`), y
+las tarjetas, el Header y el Footer están en `catalog` y `layout`: así `favorites` queda abajo y lo
+pueden usar todos sin ciclos.
 
 ## Pendientes conocidos (dependen de negocio o del backend)
 
@@ -94,7 +142,7 @@ src/
   - Las respuestas 2–5 del FAQ no están en Figma.
 - **"En alianza con".** Sale de la empresa dueña de cada vehículo (`tbl_vehicle_model_detail.company`),
   agrupada sin tildes ni mayúsculas. Se configura en `tbl_companies`: `name` es el nombre que se muestra y
-  `logo_url` el logo. Sin `logo_url` se usa el logo incluido en `src/lib/partners.ts` y, si no hay, el nombre.
+  `logo_url` el logo. Sin `logo_url` se usa el logo incluido en `src/shared/lib/partners.ts` y, si no hay, el nombre.
   Las subastas por lotes no traen la empresa: se deduce del nombre del evento.
 - **Alertas por WhatsApp.** No hay endpoint (`useAlerts` está deshabilitado en el front). El formulario
   abre el chat de atención con el número escrito.

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint",
+    "lint": "npm run check:boundaries && oxlint",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
