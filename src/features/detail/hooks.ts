@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { setFavoriteLocally } from "@/features/landing/hooks/useFavorites";
+import { onLikeResult, setLiked, useFavorites } from "@/features/landing/hooks/useFavorites";
 import { fromPublicId } from "@/lib/publicId";
 import { LandingApiError, LandingService } from "@/services/landing.service";
 import type { LandingTarget } from "@/types/landing";
@@ -90,26 +90,32 @@ export const useFollow = (
   initial: { liked: boolean; likes: number },
 ) => {
   const [state, setState] = useState(initial);
-  const seq = useRef(0);
   const favoriteId = `${target === "lot" ? "l" : "v"}${numericId}`;
 
+  // El resultado final de la cola (servidor) corrige el contador y la marca.
+  useEffect(
+    () =>
+      onLikeResult(favoriteId, result => {
+        if (result) setState({ liked: result.liked, likes: result.likes });
+      }),
+    [favoriteId],
+  );
+  // El corazón de las tarjetas (u otro botón de esta página) también mueve este estado.
+  const { isFavorite } = useFavorites();
+  const liked = isFavorite(favoriteId);
+  const [seen, setSeen] = useState(liked);
+  if (seen !== liked) {
+    setSeen(liked);
+    if (liked !== state.liked) setState(s => ({ liked, likes: Math.max(0, s.likes + (liked ? 1 : -1)) }));
+  }
+
   const toggle = useCallback(() => {
-    const previous = state;
-    const liked = !previous.liked;
-    setState({ liked, likes: Math.max(0, previous.likes + (liked ? 1 : -1)) });
-
-    if (numericId > 0) setFavoriteLocally(favoriteId, liked); // el corazón de las tarjetas, igual
-
-    const mine = ++seq.current;
-    LandingService.like(target, code, liked).then(
-      result => mine === seq.current && setState({ liked: result.liked, likes: result.likes }),
-      () => {
-        if (mine !== seq.current) return;
-        setState(previous);
-        if (numericId > 0) setFavoriteLocally(favoriteId, previous.liked);
-      },
-    );
-  }, [state, target, code, numericId, favoriteId]);
+    const next = !state.liked;
+    setState(s => ({ liked: next, likes: Math.max(0, s.likes + (next ? 1 : -1)) }));
+    setSeen(next);
+    if (numericId > 0) setLiked(favoriteId, next);
+    else LandingService.like(target, code, next).then(r => setState({ liked: r.liked, likes: r.likes }), () => undefined);
+  }, [state.liked, numericId, favoriteId, target, code]);
 
   return { ...state, toggle };
 };

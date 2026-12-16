@@ -3,7 +3,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useSession } from "@/context/SessionContext";
 import { fromPublicId as fromCode, toPublicId } from "@/lib/publicId";
 import { LandingService } from "@/services/landing.service";
-import type { FavoriteLot, LandingTarget } from "@/types/landing";
+import type { FavoriteLot, LandingTarget, LikeResult } from "@/types/landing";
 
 /**
  * Favoritos (corazón de las tarjetas y "Seguir" del detalle), de vehículos y lotes.
@@ -23,6 +23,8 @@ const listeners = new Set<() => void>();
 let ids: string[] = [];
 let lots: FavoriteLot[] = [];
 let loaded = false;
+/** Sube con cada cambio local: una respuesta pedida antes de un cambio no lo pisa. */
+let rev = 0;
 let snapshot = JSON.stringify({ ids, lots, loaded });
 
 const emit = () => {
@@ -66,13 +68,15 @@ const load = async (authenticated: boolean, force = false) => {
   loadedFor = authenticated;
   try {
     await uploadLegacy();
+    const started = rev;
     const res = await LandingService.favorites();
     const fromServer = res.items.flatMap(item => {
       const n = Number(fromCode(item.code));
       return n > 0 ? [idOf(item.target, n)] : [];
     });
-    ids = fromServer;
-    lots = res.lots;
+    // Si el usuario marcó algo mientras llegaba la respuesta, manda lo local.
+    if (rev === started) ids = fromServer;
+    lots = res.lots.filter(l => ids.includes(`l${fromCode(l.code)}`));
   } catch {
     loadedFor = null; // se reintenta en el próximo montaje
   }
@@ -88,18 +92,82 @@ export const useFavoritesSync = () => {
   }, [isAuthenticated, loading]);
 };
 
-/**
- * Marca local sin ir al servidor: la usa "Seguir" del detalle, que ya llamó al
- * servicio, para que el corazón de las tarjetas quede igual.
- */
-export const setFavoriteLocally = (id: string, liked: boolean) => {
+const applyLocal = (id: string, liked: boolean) => {
   const has = ids.includes(id);
   if (liked === has) return;
+  rev++;
   ids = liked ? [id, ...ids] : ids.filter(x => x !== id);
-  if (!liked && id.startsWith("l")) lots = lots.filter(l => Number(fromCode(l.code)) !== numericOf(id));
+  if (!liked && id.startsWith("l")) lots = lots.filter(l => `l${fromCode(l.code)}` !== id);
   emit();
-  // Las tarjetas de lotes nuevos las arma el servicio: se recargan.
-  if (liked && id.startsWith("l") && loadedFor !== null) void load(loadedFor, true);
+};
+
+/** Tarjetas de los lotes seguidos (las arma el servicio): solo actualiza `lots`, nunca las marcas. */
+let cardsTimer: ReturnType<typeof setTimeout> | null = null;
+const refreshLotCards = () => {
+  if (cardsTimer) clearTimeout(cardsTimer);
+  cardsTimer = setTimeout(() => {
+    LandingService.favorites().then(
+      res => {
+        lots = res.lots.filter(l => ids.includes(`l${fromCode(l.code)}`));
+        emit();
+      },
+      () => undefined,
+    );
+  }, 300);
+};
+
+/**
+ * Cola por vehículo/lote: los clics rápidos (seguir, dejar, seguir) se envían en orden,
+ * uno a la vez, y al final queda en el servidor lo último que el usuario eligió. Sin
+ * esto, tres POST simultáneos podían guardarse en otro orden y el contador mentía.
+ */
+type Queue = { desired: boolean; confirmed: boolean | null; running: boolean };
+const queues = new Map<string, Queue>();
+const resultListeners = new Map<string, Set<(r: LikeResult | null) => void>>();
+
+const notify = (id: string, result: LikeResult | null) => resultListeners.get(id)?.forEach(l => l(result));
+
+/** Se entera del resultado final (null = falló) de cada envío de `id`. */
+export const onLikeResult = (id: string, listener: (r: LikeResult | null) => void) => {
+  const set = resultListeners.get(id) ?? new Set();
+  set.add(listener);
+  resultListeners.set(id, set);
+  return () => {
+    set.delete(listener);
+  };
+};
+
+const run = async (id: string, q: Queue) => {
+  q.running = true;
+  let result: LikeResult | null = null;
+  try {
+    for (;;) {
+      const want = q.desired;
+      result = await LandingService.like(targetOf(id), toPublicId(numericOf(id)), want);
+      q.confirmed = result.liked;
+      if (q.desired === want) break; // nadie cambió de opinión mientras tanto
+    }
+  } catch {
+    result = null;
+  }
+  q.running = false;
+  if (result) {
+    if (result.liked && id.startsWith("l")) refreshLotCards();
+  } else if (q.confirmed !== null) {
+    applyLocal(id, q.confirmed); // falló: vuelve a lo último confirmado
+  } else {
+    applyLocal(id, !q.desired);
+  }
+  notify(id, result);
+};
+
+/** Seguir / dejar de seguir: pinta ya y envía en orden. */
+export const setLiked = (id: string, liked: boolean) => {
+  applyLocal(id, liked);
+  const q = queues.get(id) ?? { desired: liked, confirmed: null, running: false };
+  q.desired = liked;
+  queues.set(id, q);
+  if (!q.running) void run(id, q);
 };
 
 export const useFavorites = () => {
@@ -109,11 +177,7 @@ export const useFavorites = () => {
     loaded: boolean;
   };
 
-  const toggle = useCallback((id: string) => {
-    const liked = !ids.includes(id);
-    setFavoriteLocally(id, liked); // optimista
-    LandingService.like(targetOf(id), toPublicId(numericOf(id)), liked).catch(() => setFavoriteLocally(id, !liked));
-  }, []);
+  const toggle = useCallback((id: string) => setLiked(id, !ids.includes(id)), []);
 
   return {
     isFavorite: (id: string) => state.ids.includes(id),
